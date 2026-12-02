@@ -2,6 +2,8 @@
 
 **Roll your mouse's thumb wheel to switch [herdr](https://herdr.dev) tabs. Hold ⌥ Option to switch panes, ⇧ Shift to switch workspaces.**
 
+<a href="https://buymeacoffee.com/coffeemakesmecode"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy me a coffee" height="40"></a>
+
 If you run a fleet of coding agents in herdr and use a Logitech MX mouse, your thumb is already resting on a horizontal scroll wheel that does nothing useful in a terminal. This plugin puts it to work.
 
 | Thumb wheel | Does |
@@ -204,6 +206,12 @@ herdr plugin action invoke herdr-thumbwheel.restart
 - [herdr-openlogi](https://github.com/giacolees/herdr-openlogi): Logitech buttons → herdr via the OpenLogi driver.
 
 Not affiliated with herdr or Logitech.
+
+## Support
+
+herdr-thumbwheel is free and MIT-licensed. If it saves your thumb a few keystrokes a day and you'd like to say thanks, you can [buy me a coffee](https://buymeacoffee.com/coffeemakesmecode) ☕. Bug reports, setup reports and stars help just as much.
+
+<a href="https://buymeacoffee.com/coffeemakesmecode"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy me a coffee" height="40"></a>
 
 ## License
 
