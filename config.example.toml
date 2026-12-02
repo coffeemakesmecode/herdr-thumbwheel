@@ -1,0 +1,65 @@
+# herdr-thumbwheel configuration
+#
+# Copy this file to the plugin's config directory as config.toml:
+#
+#   cp config.example.toml "$(herdr plugin config-dir herdr-thumbwheel)/config.toml"
+#
+# then run the "Thumbwheel: reload config" action (or restart the helper).
+# Every key is optional; the values below are the defaults.
+
+# Scroll distance, in points, that counts as one step. Raise it if a single
+# flick skips more than one tab; lower it if you have to roll too far.
+# threshold = 20
+
+# After each step, ignore further input for this long, so one roll moves exactly
+# one tab, pane or workspace. Raise it to slow switching down; lower it to speed
+# up. Applies to scrolling and to Logi Options+'s Tab-navigation keystrokes.
+# cooldown_ms = 220
+
+# A pause this long ends a gesture.
+# idle_reset_ms = 250
+
+# true: one step per flick no matter how far you roll.
+# one_per_gesture = false
+
+# Flip directions if the wheel feels backwards (e.g. with Scroll Reverser).
+# invert = false
+
+# Go from the last tab back to the first, and vice versa.
+# wrap = true
+
+# Hold these while rolling to move between panes or workspaces instead of
+# tabs: "shift", "option", "control", "command" or "none". They must differ.
+# Only what you physically hold counts, so the Ctrl/Shift that Logi Options+
+# types for "Tab navigation" never trigger them by accident.
+# pane_modifier = "option"
+# workspace_modifier = "shift"
+
+# Logi Options+'s "Tab navigation" thumb-wheel preset types Ctrl+Tab and
+# Ctrl+Shift+Tab instead of scrolling. Over herdr these become tab steps.
+#   "logitech": only keystrokes sent by Logitech software (a Ctrl+Tab you type
+#               on your keyboard is left alone)
+#   "any":      every Ctrl+Tab over herdr
+#   "off":      never
+# keystrokes = "logitech"
+
+# Also react to two-finger horizontal swipes on a trackpad or Magic Mouse.
+# include_trackpad = false
+
+# Terminal apps (bundle identifiers) in which the thumb wheel drives herdr.
+# Use extra_hosts to add one without replacing the defaults.
+# extra_hosts = ["com.example.MyTerminal"]
+
+# Only take the wheel when the window under the pointer has this text in its
+# title. Useful if you also use the same terminal without herdr. Pair it with
+# herdr's own title setting in ~/.config/herdr/config.toml, for example:
+#   [ui]
+#   window_title = "herdr · {workspace}"
+# and then:
+# title_contains = "herdr"
+
+# Skip everything if no herdr client is running.
+# require_herdr_client = true
+
+# Log every gesture decision to the helper's log file.
+# debug = false

@@ -1,0 +1,15 @@
+name: ci
+on:
+  push:
+  pull_request:
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: sh scripts/build.sh
+      - name: Self-test
+        run: ./bin/herdr-thumbwheel self-test
+      - name: Shell scripts parse
+        run: for f in scripts/*.sh; do sh -n "$f"; done

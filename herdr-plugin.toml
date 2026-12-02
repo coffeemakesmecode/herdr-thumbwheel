@@ -1,0 +1,57 @@
+id = "herdr-thumbwheel"
+name = "Herdr Thumbwheel"
+version = "0.1.0"
+min_herdr_version = "0.8.0"
+description = "Roll your mouse's horizontal thumb wheel (Logitech MX and friends) to switch herdr tabs; hold Option for panes, Shift for workspaces"
+platforms = ["macos"]
+
+# Compiles the small Swift helper from source on your machine, so what runs is
+# exactly what you can read in Sources/. Needs Xcode or the Command Line Tools.
+[[build]]
+command = ["sh", "scripts/build.sh"]
+
+# Starts the helper in the background whenever the herdr server starts.
+[[startup]]
+id = "daemon"
+command = ["sh", "scripts/run.sh"]
+
+# Settings screen: opens as a popup over herdr. Changes save and apply instantly.
+[[panes]]
+id = "settings"
+title = "Thumbwheel settings"
+placement = "popup"
+width = 72
+height = 28
+command = ["sh", "scripts/settings.sh"]
+
+[[actions]]
+id = "settings"
+title = "Thumbwheel: settings"
+contexts = ["workspace"]
+command = ["sh", "scripts/open-settings.sh"]
+
+[[actions]]
+id = "restart"
+title = "Thumbwheel: restart helper"
+contexts = ["workspace"]
+command = ["sh", "scripts/run.sh"]
+
+[[actions]]
+id = "reload"
+title = "Thumbwheel: reload config"
+contexts = ["workspace"]
+command = ["sh", "scripts/reload.sh"]
+
+# herdr has no shutdown hook, so disabling the plugin leaves the helper
+# running until the next restart. This turns it off right away.
+[[actions]]
+id = "stop"
+title = "Thumbwheel: stop helper"
+contexts = ["workspace"]
+command = ["sh", "scripts/stop.sh"]
+
+[[actions]]
+id = "check"
+title = "Thumbwheel: check setup"
+contexts = ["workspace"]
+command = ["sh", "scripts/check.sh"]

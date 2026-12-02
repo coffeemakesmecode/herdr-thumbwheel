@@ -1,0 +1,210 @@
+# herdr-thumbwheel
+
+**Roll your mouse's thumb wheel to switch [herdr](https://herdr.dev) tabs. Hold ⌥ Option to switch panes, ⇧ Shift to switch workspaces.**
+
+If you run a fleet of coding agents in herdr and use a Logitech MX mouse, your thumb is already resting on a horizontal scroll wheel that does nothing useful in a terminal. This plugin puts it to work.
+
+| Thumb wheel | Does |
+| --- | --- |
+| Roll right / left | Next / previous tab in the current workspace |
+| ⌥ Option + roll right / left | Next / previous pane in the current tab |
+| ⇧ Shift + roll right / left | Next / previous workspace |
+
+herdr nests **workspaces → tabs → panes**, and the three controls map one-to-one onto those levels. The modifiers are configurable.
+
+- **One flick, one tab.** The MX thumb wheel has no clicks: a single flick arrives as a burst of tiny scroll events. The plugin collects that burst and moves exactly one tab per flick. If you keep rolling, it keeps stepping at a steady pace.
+- **Only inside herdr.** The wheel is taken only when the window under the pointer is a terminal and herdr is running. Sideways scrolling in your browser, Figma or spreadsheets is untouched.
+- **Works with stock Logi Options+, whatever your thumb wheel is set to.** With *Horizontal scroll* (the default), the plugin reads the scroll. With the *Tab navigation* preset, Options+ types `Ctrl+Tab` / `Ctrl+Shift+Tab`. The terminal would normally keep those for its own tabs; over herdr, the plugin turns them into herdr tab switches instead. Only keystrokes sent by Logitech's software are taken; a `Ctrl+Tab` you type on a real keyboard is left alone. There's no driver to replace and nothing to remap.
+- **Any terminal.** iTerm2, Ghostty, Terminal.app, WezTerm, kitty, Alacritty, Warp and Rio work out of the box; others can be added in the config.
+- **Any horizontal wheel.** Built for the MX Master, but any mouse that sends horizontal scroll works. Trackpad swipes are ignored by default (see [herdr-swipe](https://github.com/husniadil/herdr-swipe) for those).
+
+## Why
+
+herdr already switches tabs when you scroll **vertically over the tab bar**. That's handy, but you have to aim at the bar first. Horizontal scroll isn't used for navigation anywhere: herdr passes it through to the app in the pane. The thumb wheel is the one control that's free and always under your thumb, so this plugin uses it for tabs.
+
+## Install
+
+Requirements: macOS 13+, herdr 0.8+, and the Swift compiler from Xcode or the Command Line Tools (`xcode-select --install`). The plugin compiles itself from the source in this repo when you install it.
+
+Tested with herdr 0.9.5, macOS 27, iTerm2 and an MX Master 3S on Logi Options+ with the thumb wheel on *Tab navigation*. *Horizontal scroll* mode is covered by the self-tests but has not yet been tried on hardware: reports from other setups are very welcome.
+
+```sh
+herdr plugin install coffeemakesmecode/herdr-thumbwheel
+```
+
+Then restart the herdr server so the startup hook launches the helper. Alternatively, run the restart action now:
+
+```sh
+herdr plugin action invoke herdr-thumbwheel.restart
+```
+
+### Allow Accessibility (one time)
+
+macOS asks for permission the first time the helper starts:
+
+> **System Settings → Privacy & Security → Device Control and Data Access → turn on “HerdrThumbwheel”**
+>
+> On macOS 26 and earlier the list is called **Accessibility** (inside Privacy & Security, not the top-level *Accessibility* section with Vision, Hearing, Motor…). Shortcut that opens the right page on any version:
+> `open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"`
+
+The helper waits for the switch and starts working as soon as you flip it; no restart needed. It runs as its own small background app (no Dock icon) so you grant this permission to *it*, not to your whole terminal.
+
+> After `herdr plugin update`, macOS may treat the rebuilt helper as a new app. If the wheel stops working, reset its entry and approve it again:
+> `tccutil reset Accessibility dev.herdr-thumbwheel && herdr plugin action invoke herdr-thumbwheel.restart`
+
+### Check that it works
+
+```sh
+herdr plugin action invoke herdr-thumbwheel.check
+```
+
+## Configure
+
+Open the settings popup inside herdr:
+
+```sh
+herdr plugin action invoke herdr-thumbwheel.settings
+```
+
+```
+ Herdr Thumbwheel · settings                    helper: active
+ ──────────────────────────────────────────────────────────────
+ CONTROLS
+ › Workspaces              ‹ ⇧ shift ›
+   Panes                     ⌥ option
+ SPEED
+   Pause between steps       220 ms
+   Roll distance             20 pt
+   One step per flick        off
+ BEHAVIOUR
+   Wrap around               on
+   …
+ ↑↓ select   ←→ change   r defaults   q close
+```
+
+Changes save and apply immediately. Picking a key the other level already uses swaps the two. To open it with a key instead, add this to `~/.config/herdr/config.toml`:
+
+```toml
+[[keys.command]]
+key = "prefix+alt+t"
+type = "plugin_action"
+command = "herdr-thumbwheel.settings"
+```
+
+Prefer a text file? Everything lives in `config.toml` in the plugin's config directory. The popup edits that same file and keeps your comments:
+
+```sh
+open -e "$(herdr plugin config-dir herdr-thumbwheel)/config.toml"
+herdr plugin action invoke herdr-thumbwheel.reload   # apply hand edits
+```
+
+The settings you're most likely to change:
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `threshold` | `20` | How far (in points) to roll for one step. Raise it if one flick skips tabs. |
+| `cooldown_ms` | `220` | Pause after each step, so one roll lands on exactly one tab, pane or workspace. Raise to slow switching down. Applies in both scroll and Tab-navigation modes. |
+| `one_per_gesture` | `false` | `true`: exactly one step per flick, however far you roll. |
+| `invert` | `false` | Swap directions. |
+| `pane_modifier` | `"option"` | Hold to move between panes: `shift`, `option`, `control`, `command` or `none`. |
+| `workspace_modifier` | `"shift"` | Hold to move between workspaces. Same choices; must differ from `pane_modifier`. |
+| `title_contains` | `""` | Only act when the window title contains this, e.g. `"herdr"` together with herdr's `ui.window_title`. Useful if you also use the same terminal without herdr. |
+| `extra_hosts` | `[]` | Bundle IDs of extra terminal apps. |
+| `keystrokes` | `"logitech"` | Ctrl+Tab handling for the Options+ *Tab navigation* preset: `"logitech"` (only Logitech-sent keystrokes), `"any"` (also typed ones), or `"off"`. |
+| `include_trackpad` | `false` | Also react to two-finger horizontal swipes. |
+
+All options are documented in [`config.example.toml`](config.example.toml).
+
+## Actions
+
+| Action | |
+| --- | --- |
+| `herdr-thumbwheel.settings` | Open the settings popup |
+| `herdr-thumbwheel.restart` | Start or restart the helper |
+| `herdr-thumbwheel.reload` | Re-read `config.toml` |
+| `herdr-thumbwheel.stop` | Stop the helper (herdr has no shutdown hook, so disabling the plugin alone leaves it running until the next restart) |
+| `herdr-thumbwheel.check` | Show permission, config and herdr status |
+
+Any of them can be bound to a key the same way as the settings popup above.
+
+## How it works
+
+```
+thumb wheel ─▶ Logi Options+ ─┬─ "Horizontal scroll" ─▶ sideways scroll events ─┐
+                              └─ "Tab navigation"   ─▶ Ctrl+Tab keystrokes ────┤
+                                                                                ▼
+                                                    Herdr Thumbwheel (event tap)
+                                       is it aimed at a terminal running herdr?
+                                         no  → passes through untouched
+                                         yes → swallowed, becomes one "step"
+                                                                                │
+                     which modifier is physically held?  none → tab             │
+                                                         ⌥    → pane            │
+                                                         ⇧    → workspace       ▼
+                                                    herdr's local socket API
+                                       tab.list → tab.focus · pane.layout → pane.focus
+                                       workspace.list → workspace.focus
+```
+
+The helper is about 1,400 lines of Swift with no dependencies (see [`Sources/`](Sources)):
+
+- [`Stepper.swift`](Sources/Stepper.swift) turns a burst of scroll deltas into discrete steps, with a threshold, a cooldown and direction-reversal handling.
+- [`Gate.swift`](Sources/Gate.swift) decides whether a scroll is aimed at herdr. macOS sends scroll events to the window *under the pointer*, not the focused one, so the gate looks there too.
+- [`Herdr.swift`](Sources/Herdr.swift) is a tiny client for herdr's local socket API. Tabs cycle in tab-bar order within the focused workspace. Panes cycle in the same order as herdr's own `cycle_pane_next`.
+- [`main.swift`](Sources/main.swift) contains the event tap and the CLI (`run`, `check`, `probe`, `self-test`).
+- [`Settings.swift`](Sources/Settings.swift) is the settings popup: a dependency-free terminal UI that edits `config.toml` in place.
+
+### Privacy
+
+The helper never touches the network. Its only connection is herdr's local socket.
+
+It needs the macOS permission that lets an app watch input, and it uses it narrowly:
+
+- **Scroll events:** it acts only on sideways scrolling over a terminal running herdr; everything else passes straight through.
+- **Keystrokes:** to recognise the `Ctrl+Tab` that Logi Options+ types, it looks at each key as it goes by. It acts only on `Ctrl+Tab` / `Ctrl+Shift+Tab`, and only when Logitech's software sent it (unless you set `keystrokes = "any"`). Every other key passes through untouched and is never stored or logged.
+- **Modifier keys:** it notes which of ⇧ ⌥ ⌃ ⌘ are physically held, to tell panes from workspaces.
+
+With `keystrokes = "off"` (and the thumb wheel on *Horizontal scroll*), it ignores the keyboard completely. All of this is in about 1,400 lines you can read in [`Sources/`](Sources).
+
+## Troubleshooting
+
+**Nothing happens.** Run the `check` action. If the helper state is `waiting-for-accessibility`, flip the switch in System Settings. If it says `active` but tabs don't move, set `debug = true`, reload, roll the wheel and read the log shown by `check`.
+
+**Thumb wheel set to *Tab navigation* in Logi Options+?** That works too (see `keystrokes`). With *Horizontal scroll* you get the plugin's own one-flick-one-tab tuning; with *Tab navigation*, Options+ decides how far a roll goes, using the sensitivity slider under that preset.
+
+**One flick skips two tabs.** Raise `threshold` (try 40), or set `one_per_gesture = true`.
+
+**Directions feel backwards.** Set `invert = true`. Tools like Scroll Reverser can flip horizontal scrolling system-wide.
+
+**See exactly what your mouse sends:** with `debug = true`, every horizontal scroll event is written to the log (`h=` is the horizontal travel in points), together with the decision taken for each gesture.
+
+## Uninstall
+
+```sh
+herdr plugin action invoke herdr-thumbwheel.stop
+herdr plugin uninstall herdr-thumbwheel
+```
+
+Then remove its permission: `tccutil reset Accessibility dev.herdr-thumbwheel`.
+
+## Develop
+
+```sh
+git clone https://github.com/coffeemakesmecode/herdr-thumbwheel && cd herdr-thumbwheel
+sh scripts/build.sh
+./bin/herdr-thumbwheel self-test
+herdr plugin link "$PWD"
+herdr plugin action invoke herdr-thumbwheel.restart
+```
+
+## Related
+
+- [herdr](https://github.com/herdrdev/herdr): the terminal workspace manager this extends.
+- [herdr-swipe](https://github.com/husniadil/herdr-swipe): trackpad gestures for herdr panes, tabs and spaces.
+- [herdr-openlogi](https://github.com/giacolees/herdr-openlogi): Logitech buttons → herdr via the OpenLogi driver.
+
+Not affiliated with herdr or Logitech.
+
+## License
+
+MIT
