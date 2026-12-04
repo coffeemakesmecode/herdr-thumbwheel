@@ -52,8 +52,10 @@ macOS asks for permission the first time the helper starts:
 
 The helper waits for the switch and starts working as soon as you flip it; no restart needed. It runs as its own small background app (no Dock icon) so you grant this permission to *it*, not to your whole terminal.
 
-> After `herdr plugin update`, macOS may treat the rebuilt helper as a new app. If the wheel stops working, reset its entry and approve it again:
-> `tccutil reset Accessibility dev.herdr-thumbwheel && herdr plugin action invoke herdr-thumbwheel.restart`
+> After `herdr plugin update`, macOS may treat the rebuilt helper as a new app. If the wheel stops working, run this and approve the popup again:
+> `herdr plugin action invoke herdr-thumbwheel.reapprove`
+>
+> Don't run `tccutil reset` on its own while the helper is running: on versions before 0.2.1, removing the permission from a running helper freezes keyboard and mouse input until it quits. The `reapprove` action stops the helper first. From 0.2.1 the helper also lets go of input by itself within a second of losing the permission.
 
 ### Check that it works
 
@@ -151,6 +153,7 @@ Two differences in this mode: keystrokes go to the focused window, so the herdr 
 | `herdr-thumbwheel.restart` | Start or restart the helper |
 | `herdr-thumbwheel.reload` | Re-read `config.toml` |
 | `herdr-thumbwheel.stop` | Stop the helper (herdr has no shutdown hook, so disabling the plugin alone leaves it running until the next restart) |
+| `herdr-thumbwheel.reapprove` | Stop the helper, reset its permission, start it again (after an update) |
 | `herdr-thumbwheel.check` | Show permission, config and herdr status |
 
 Any of them can be bound to a key the same way as the settings popup above.
@@ -217,7 +220,7 @@ herdr plugin action invoke herdr-thumbwheel.stop
 herdr plugin uninstall herdr-thumbwheel
 ```
 
-Then remove its permission: `tccutil reset Accessibility dev.herdr-thumbwheel`.
+Then remove its permission: `tccutil reset Accessibility dev.herdr-thumbwheel`. Run this only after the helper has stopped.
 
 ## Develop
 

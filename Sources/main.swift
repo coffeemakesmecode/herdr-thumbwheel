@@ -5,7 +5,7 @@ import Foundation
 // herdr-thumbwheel: roll a mouse's horizontal (thumb) wheel to switch herdr tabs,
 // and hold a modifier while rolling to switch panes.
 
-let version = "0.2.0"
+let version = "0.2.1"
 
 // Started through `open`, the helper has no terminal; run.sh passes a log path.
 if let logPath = launchSetting(flag: "--log", env: "HERDR_THUMBWHEEL_LOG") {
@@ -63,6 +63,7 @@ final class Daemon {
     private let herdr: Herdr
     private let work = DispatchQueue(label: "herdr-thumbwheel.navigate")
     fileprivate var tap: CFMachPort?
+    fileprivate var tapSource: CFRunLoopSource?
 
     private var lastHorizontalAt = -Double.infinity
     private var gestureAccepted = false
@@ -356,6 +357,15 @@ func runDaemon() -> Int32 {
     // Picks up machines added or removed, and edits to herdr's key bindings.
     Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { _ in Daemon.shared.refresh() }
 
+    signal(SIGTERM, SIG_IGN)
+    let term = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+    term.setEventHandler {
+        removeTap()
+        log("stopping")
+        exit(0)
+    }
+    term.resume()
+
     signal(SIGHUP, SIG_IGN)
     let hup = DispatchSource.makeSignalSource(signal: SIGHUP, queue: .main)
     hup.setEventHandler { Daemon.shared.reload() }
@@ -368,20 +378,51 @@ func runDaemon() -> Int32 {
         // the switch, with no restart needed.
         let prompt = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
         _ = AXIsProcessTrustedWithOptions([prompt: true] as CFDictionary)
-        writeStatus("waiting-for-accessibility")
-        log("""
-            waiting for permission. Open System Settings → Privacy & Security → Device Control and \
-            Data Access (called Accessibility before macOS 27) and turn on "HerdrThumbwheel". \
-            Shortcut: open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
-            """)
-        Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { timer in
-            guard AXIsProcessTrusted() else { return }
-            timer.invalidate()
-            installTap()
-        }
+        waitForPermission()
     }
     CFRunLoopRun()
     return 0
+}
+
+func waitForPermission() {
+    writeStatus("waiting-for-accessibility")
+    log("""
+        waiting for permission. Open System Settings → Privacy & Security → Device Control and \
+        Data Access (called Accessibility before macOS 27) and turn on "HerdrThumbwheel". \
+        Shortcut: open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+        """)
+    Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { timer in
+        guard AXIsProcessTrusted() else { return }
+        timer.invalidate()
+        installTap()
+    }
+}
+
+/// If the permission is revoked while an active event tap is installed
+/// (switched off in System Settings, or `tccutil reset`), macOS stops
+/// delivering keyboard and mouse input to every app until the tap goes away.
+/// So check every second and remove the tap the moment permission is gone.
+func watchPermission() {
+    Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { timer in
+        guard !AXIsProcessTrusted() else { return }
+        timer.invalidate()
+        removeTap()
+        log("permission was removed; event tap released")
+        waitForPermission()
+    }
+}
+
+func removeTap() {
+    let daemon = Daemon.shared!
+    if let tap = daemon.tap {
+        CGEvent.tapEnable(tap: tap, enable: false)
+        CFMachPortInvalidate(tap)
+    }
+    if let source = daemon.tapSource {
+        CFRunLoopRemoveSource(CFRunLoopGetCurrent(), source, .commonModes)
+    }
+    daemon.tap = nil
+    daemon.tapSource = nil
 }
 
 func installTap() {
@@ -404,8 +445,10 @@ func installTap() {
     }
     Daemon.shared.tap = tap
     let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
+    Daemon.shared.tapSource = source
     CFRunLoopAddSource(CFRunLoopGetCurrent(), source, .commonModes)
     CGEvent.tapEnable(tap: tap, enable: true)
+    watchPermission()
     writeStatus("active")
     log("herdr-thumbwheel \(version) active (pid \(getpid())); "
         + "panes: \(config.paneModifier.rawValue), workspaces: \(config.workspaceModifier.rawValue), "
