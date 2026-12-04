@@ -143,6 +143,20 @@ previous_workspace = "prefix+["
 
 Until you do, ⇧ + roll uses the API and stays on your own machine. The `check` action lists the shortcut used for each step.
 
+**Prefix bar flickering?** A prefix shortcut is two key presses, so herdr briefly shows its prefix bar between them. If an action has a direct shortcut too, the plugin uses that instead. Modified F1–F4 keys work well for this: you never type them by hand, and herdr understands them in the standard xterm encoding most terminals send:
+
+```toml
+[keys]
+next_tab            = ["prefix+n", "ctrl+alt+shift+f2"]
+previous_tab        = ["prefix+p", "ctrl+alt+shift+f1"]
+cycle_pane_next     = ["prefix+tab", "ctrl+alt+shift+f4"]
+cycle_pane_previous = ["prefix+shift+tab", "ctrl+alt+shift+f3"]
+next_workspace      = ["prefix+]", "ctrl+alt+f2"]
+previous_workspace  = ["prefix+[", "ctrl+alt+f1"]
+```
+
+Keep your own prefix shortcuts in each list, as above, so they still work from the keyboard.
+
 Two differences in this mode: keystrokes go to the focused window, so the herdr window you're rolling over must be the one in focus (click it once). The **Wrap around** setting has no effect, because herdr's shortcuts always wrap. To force a mode, set `navigation = "api"` or `"keys"`.
 
 ## Actions

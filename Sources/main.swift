@@ -5,7 +5,7 @@ import Foundation
 // herdr-thumbwheel: roll a mouse's horizontal (thumb) wheel to switch herdr tabs,
 // and hold a modifier while rolling to switch panes.
 
-let version = "0.2.2"
+let version = "0.2.3"
 
 // Started through `open`, the helper has no terminal; run.sh passes a log path.
 if let logPath = launchSetting(flag: "--log", env: "HERDR_THUMBWHEEL_LOG") {
@@ -659,7 +659,10 @@ func runSelfTest() -> Int32 {
         key = "prefix+t"
         """)
     expect(customKeys.binding(.tab, .next, layout: ansi)?.chords == [KeyChord(keyCode: 124, flags: .maskAlternate)],
-           "keys: first entry of a list, direct shortcut")
+           "keys: direct shortcut from a list")
+    expect(HerdrKeys.parse("[keys]\nnext_tab = [\"prefix+n\", \"ctrl+alt+shift+f2\"]").binding(.tab, .next, layout: ansi)?.chords
+           == [KeyChord(keyCode: 120, flags: [.maskControl, .maskAlternate, .maskShift])],
+           "keys: a direct shortcut wins over a prefix one")
     expect(customKeys.binding(.workspace, .next, layout: ansi)?.chords
            == [KeyChord(keyCode: 0, flags: .maskControl), KeyChord(keyCode: 30, flags: [])],
            "keys: custom prefix and next_workspace")

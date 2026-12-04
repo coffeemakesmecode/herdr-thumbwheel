@@ -27,13 +27,13 @@ struct KeyBinding: Equatable {
 /// herdr's navigation bindings, read from herdr's own config.toml.
 struct HerdrKeys {
     var prefix = "ctrl+b"
-    var nextTab = "prefix+n"
-    var previousTab = "prefix+p"
-    var nextPane = "prefix+tab"
-    var previousPane = "prefix+shift+tab"
+    var nextTab = ["prefix+n"]
+    var previousTab = ["prefix+p"]
+    var nextPane = ["prefix+tab"]
+    var previousPane = ["prefix+shift+tab"]
     /// Unbound by default in herdr.
-    var nextWorkspace = ""
-    var previousWorkspace = ""
+    var nextWorkspace: [String] = []
+    var previousWorkspace: [String] = []
 
     /// Where herdr reads its config: $HERDR_CONFIG_PATH, then
     /// $XDG_CONFIG_HOME/herdr/config.toml, then ~/.config/herdr/config.toml.
@@ -51,8 +51,7 @@ struct HerdrKeys {
         return parse(text)
     }
 
-    /// Reads the `[keys]` table. A binding can be a string or a list of
-    /// strings; the first non-empty one is used.
+    /// Reads the `[keys]` table. A binding can be a string or a list of strings.
     static func parse(_ text: String) -> HerdrKeys {
         var keys = HerdrKeys()
         var table = ""
@@ -66,22 +65,22 @@ struct HerdrKeys {
             guard table == "keys", let eq = line.firstIndex(of: "=") else { continue }
             let key = line[..<eq].trimmingCharacters(in: .whitespaces)
             let raw = line[line.index(after: eq)...].trimmingCharacters(in: .whitespaces)
-            let value = raw.hasPrefix("[") ? (Config.stringList(raw).first ?? "") : Config.unquote(raw)
+            let values = raw.hasPrefix("[") ? Config.stringList(raw) : [Config.unquote(raw)].filter { !$0.isEmpty }
             switch key {
-            case "prefix": keys.prefix = value
-            case "next_tab": keys.nextTab = value
-            case "previous_tab": keys.previousTab = value
-            case "cycle_pane_next": keys.nextPane = value
-            case "cycle_pane_previous": keys.previousPane = value
-            case "next_workspace": keys.nextWorkspace = value
-            case "previous_workspace": keys.previousWorkspace = value
+            case "prefix": keys.prefix = values.first ?? ""
+            case "next_tab": keys.nextTab = values
+            case "previous_tab": keys.previousTab = values
+            case "cycle_pane_next": keys.nextPane = values
+            case "cycle_pane_previous": keys.previousPane = values
+            case "next_workspace": keys.nextWorkspace = values
+            case "previous_workspace": keys.previousWorkspace = values
             default: break
             }
         }
         return keys
     }
 
-    func label(_ level: Level, _ step: Step) -> String {
+    func labels(_ level: Level, _ step: Step) -> [String] {
         switch (level, step) {
         case (.tab, .next): return nextTab
         case (.tab, .previous): return previousTab
@@ -93,9 +92,15 @@ struct HerdrKeys {
     }
 
     /// The key presses for a step, or nil when herdr has no usable binding.
+    /// A direct shortcut (no prefix) wins when there is one: pressing the
+    /// prefix briefly shows herdr's prefix bar before the second key lands.
     func binding(_ level: Level, _ step: Step, layout: KeyboardLayout) -> KeyBinding? {
-        let text = label(level, step).trimmingCharacters(in: .whitespaces)
-        guard !text.isEmpty else { return nil }
+        let candidates = labels(level, step).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        let ordered = candidates.filter { !$0.hasPrefix("prefix+") } + candidates.filter { $0.hasPrefix("prefix+") }
+        return ordered.lazy.compactMap { self.binding(text: $0, layout: layout) }.first
+    }
+
+    private func binding(text: String, layout: KeyboardLayout) -> KeyBinding? {
         if text.hasPrefix("prefix+") {
             guard let p = HerdrKeys.chord(prefix, layout: layout),
                   let k = HerdrKeys.chord(String(text.dropFirst("prefix+".count)), layout: layout)
@@ -274,7 +279,7 @@ extension HerdrKeys {
         switch (level, step) {
         case (.workspace, .next): return "prefix+]"
         case (.workspace, .previous): return "prefix+["
-        default: return HerdrKeys().label(level, step)
+        default: return HerdrKeys().labels(level, step).first ?? ""
         }
     }
 }
