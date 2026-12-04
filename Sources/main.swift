@@ -5,7 +5,7 @@ import Foundation
 // herdr-thumbwheel: roll a mouse's horizontal (thumb) wheel to switch herdr tabs,
 // and hold a modifier while rolling to switch panes.
 
-let version = "0.2.1"
+let version = "0.2.2"
 
 // Started through `open`, the helper has no terminal; run.sh passes a log path.
 if let logPath = launchSetting(flag: "--log", env: "HERDR_THUMBWHEEL_LOG") {
@@ -231,18 +231,23 @@ final class Daemon {
         lastKeyStepAt = now
 
         let step: Step = flags.contains(.maskShift) ? .previous : .next
-        navigate(step, level: target)
+        navigate(step, level: target, afterSyntheticModifiers: true)
         return nil
     }
 
-    private func navigate(_ step: Step, level: Level) {
+    /// `afterSyntheticModifiers`: the step came from a keystroke Logi Options+
+    /// typed. Its Ctrl/Shift are still down for a few milliseconds, so wait for
+    /// Options+ to let go before pressing herdr's shortcut.
+    private func navigate(_ step: Step, level: Level, afterSyntheticModifiers: Bool = false) {
         let name = "\(step == .next ? "next" : "previous") \(level.rawValue)"
         if usingKeys {
             if let binding = herdrKeys.binding(level, step, layout: layout) {
-                work.async { [config] in
-                    HerdrKeys.press(binding)
+                guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return }
+                let press = { [config] in
+                    HerdrKeys.press(binding, to: pid)
                     if config.debug { log("\(name): pressed \(binding.label)") }
                 }
+                if afterSyntheticModifiers { whenSyntheticModifiersReleased(press) } else { press() }
                 return
             }
             // Typically next_workspace / previous_workspace, unbound by default.
@@ -267,6 +272,21 @@ final class Daemon {
                 log("herdr call failed: \(error)")
             }
         }
+    }
+
+    /// Runs `action` on the main thread once no modifier is down other than
+    /// the ones held on a physical keyboard (at most ~300 ms).
+    private func whenSyntheticModifiersReleased(_ action: @escaping () -> Void) {
+        let start = Date()
+        func attempt() {
+            let down = CGEventSource.flagsState(.hidSystemState).intersection(Daemon.modifierMask)
+            if down.subtracting(physicalFlags).isEmpty || Date().timeIntervalSince(start) > 0.3 {
+                action()
+            } else {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.01, execute: attempt)
+            }
+        }
+        attempt()
     }
 
     // MARK: Modifiers

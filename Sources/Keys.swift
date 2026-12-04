@@ -179,10 +179,13 @@ struct HerdrKeys {
     /// Marks events the helper posts, so its own event tap lets them through.
     static let eventMarker: Int64 = 0x7468_756D_6277 // "thumbw"
 
-    /// Presses and releases each chord in order. Flags are set explicitly and
-    /// the source has private state, so modifiers the user is physically
-    /// holding (⌥ or ⇧ to pick the level) do not leak into the shortcut.
-    static func press(_ binding: KeyBinding) {
+    /// Presses and releases each chord in order, delivered straight to the
+    /// terminal app `pid`. Events posted into the system's input stream pick
+    /// up whatever modifiers are down at that moment, such as the Shift that
+    /// Logi Options+ holds for Ctrl+Shift+Tab or the ⇧ you hold to choose
+    /// workspaces, which turned prefix+p into "P". Sending to the app directly,
+    /// with explicit flags, keeps the shortcut exactly as written.
+    static func press(_ binding: KeyBinding, to pid: pid_t) {
         let source = CGEventSource(stateID: .privateState)
         for chord in binding.chords {
             for down in [true, false] {
@@ -190,7 +193,7 @@ struct HerdrKeys {
                 else { continue }
                 event.flags = chord.flags
                 event.setIntegerValueField(.eventSourceUserData, value: eventMarker)
-                event.post(tap: .cghidEventTap)
+                event.postToPid(pid)
             }
         }
     }
