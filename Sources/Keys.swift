@@ -94,10 +94,14 @@ struct HerdrKeys {
     /// The key presses for a step, or nil when herdr has no usable binding.
     /// A direct shortcut (no prefix) wins when there is one: pressing the
     /// prefix briefly shows herdr's prefix bar before the second key lands.
-    func binding(_ level: Level, _ step: Step, layout: KeyboardLayout) -> KeyBinding? {
+    /// `allowOption: false` skips shortcuts that need ⌥, for a terminal
+    /// that doesn't pass ⌥ on as Alt (iTerm2 with Option keys set to Normal).
+    func binding(_ level: Level, _ step: Step, layout: KeyboardLayout, allowOption: Bool = true) -> KeyBinding? {
         let candidates = labels(level, step).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         let ordered = candidates.filter { !$0.hasPrefix("prefix+") } + candidates.filter { $0.hasPrefix("prefix+") }
-        return ordered.lazy.compactMap { self.binding(text: $0, layout: layout) }.first
+        return ordered.lazy
+            .compactMap { self.binding(text: $0, layout: layout) }
+            .first { allowOption || !$0.chords.contains { $0.flags.contains(.maskAlternate) } }
     }
 
     private func binding(text: String, layout: KeyboardLayout) -> KeyBinding? {
@@ -203,20 +207,34 @@ struct HerdrKeys {
     /// NX_DEVICE*KEYMASK: which physical modifier key (left/right) is down.
     private static let deviceSideBits: UInt64 = 0x01 | 0x02 | 0x04 | 0x08 | 0x10 | 0x20 | 0x40 | 0x2000
 
-    /// Which ⌥ to press. iTerm2 sets left and right Option separately; if
-    /// only the right one sends Meta/Esc+ in the default profile, use it.
-    static func prefersRightOption() -> Bool {
+    /// How iTerm2 treats ⌥ in its default profile. Each Option key is set
+    /// separately to Normal (types special characters such as “), Meta or
+    /// Esc+ (both act as Alt). Nil when iTerm2's settings can't be read.
+    struct OptionKeys: Equatable {
+        /// Some Option key acts as Alt, so ⌥ shortcuts can reach herdr.
+        var sendsAlt: Bool
+        /// Only the right one does: press right ⌥.
+        var right: Bool
+    }
+
+    static func itermOptionKeys() -> OptionKeys? {
         let url = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Preferences/com.googlecode.iterm2.plist")
         guard let data = try? Data(contentsOf: url),
               let prefs = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
               let profiles = prefs["New Bookmarks"] as? [[String: Any]]
-        else { return false }
+        else { return nil }
         let guid = prefs["Default Bookmark Guid"] as? String
-        guard let profile = profiles.first(where: { $0["Guid"] as? String == guid }) ?? profiles.first else { return false }
+        guard let profile = profiles.first(where: { $0["Guid"] as? String == guid }) ?? profiles.first else { return nil }
         let left = profile["Option Key Sends"] as? Int ?? 0
         let right = profile["Right Option Key Sends"] as? Int ?? 0
-        return left == 0 && right != 0
+        return OptionKeys(sendsAlt: left != 0 || right != 0, right: left == 0 && right != 0)
+    }
+
+    /// ⌥ handling for the terminal app that will receive the keys.
+    static func optionKeys(forTerminal bundleID: String?, iterm: OptionKeys?) -> OptionKeys {
+        if bundleID == "com.googlecode.iterm2", let iterm { return iterm }
+        return OptionKeys(sendsAlt: true, right: false)
     }
 
     /// Marks events the helper posts, so its own event tap lets them through.

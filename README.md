@@ -151,15 +151,15 @@ It opens a popup listing what it will add, and changes nothing until you press `
 
 ```toml
 [keys]
-next_tab            = ["prefix+n", "ctrl+alt+shift+f2"]
-previous_tab        = ["prefix+p", "ctrl+alt+shift+f1"]
-cycle_pane_next     = ["prefix+tab", "ctrl+alt+shift+f4"]
-cycle_pane_previous = ["prefix+shift+tab", "ctrl+alt+shift+f3"]
-next_workspace      = ["prefix+]", "ctrl+alt+f2"]
-previous_workspace  = ["prefix+[", "ctrl+alt+f1"]
+next_tab            = ["prefix+n", "ctrl+shift+f2"]
+previous_tab        = ["prefix+p", "ctrl+shift+f1"]
+cycle_pane_next     = ["prefix+tab", "ctrl+shift+f4"]
+cycle_pane_previous = ["prefix+shift+tab", "ctrl+shift+f3"]
+next_workspace      = ["prefix+]", "shift+f2"]
+previous_workspace  = ["prefix+[", "shift+f1"]
 ```
 
-Modified F1–F4 keys suit this well: nobody types them by hand, and herdr understands them in the standard xterm encoding most terminals send. Keep your existing prefix shortcuts in each list so they still work from the keyboard.
+Modified F1–F4 keys suit this well: nobody types them by hand, and herdr understands them in the standard xterm encoding most terminals send. They avoid ⌥ on purpose: iTerm2 with its Option keys on *Normal* (the default) never passes ⌥ on to herdr, so the plugin skips any shortcut with ⌥ there. Keep your existing prefix shortcuts in each list so they still work from the keyboard.
 </details>
 
 The `check` action lists the shortcut used for each step.

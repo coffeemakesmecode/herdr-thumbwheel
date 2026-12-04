@@ -5,7 +5,7 @@ import Foundation
 // herdr-thumbwheel: roll a mouse's horizontal (thumb) wheel to switch herdr tabs,
 // and hold a modifier while rolling to switch panes.
 
-let version = "0.2.5"
+let version = "0.2.6"
 
 // Started through `open`, the helper has no terminal; run.sh passes a log path.
 if let logPath = launchSetting(flag: "--log", env: "HERDR_THUMBWHEEL_LOG") {
@@ -72,7 +72,7 @@ final class Daemon {
     /// Both are read on the main thread and refreshed periodically.
     private var herdrKeys = HerdrKeys()
     private var layout = KeyboardLayout.ansi
-    private var rightOption = false
+    private var itermOptions: HerdrKeys.OptionKeys?
     /// Enabled saved SSH machines; nil until herdr has been asked.
     private var machines: [String]?
     private var warnedUnbound: Set<String> = []
@@ -109,7 +109,7 @@ final class Daemon {
     func refresh() {
         herdrKeys = HerdrKeys.load()
         layout = KeyboardLayout.current()
-        rightOption = HerdrKeys.prefersRightOption()
+        itermOptions = HerdrKeys.itermOptionKeys()
         warnedUnbound = []
         DispatchQueue.global(qos: .utility).async {
             let found = Herdr.enabledMachines()
@@ -243,10 +243,12 @@ final class Daemon {
     private func navigate(_ step: Step, level: Level, afterSyntheticModifiers: Bool = false) {
         let name = "\(step == .next ? "next" : "previous") \(level.rawValue)"
         if usingKeys {
-            if let binding = herdrKeys.binding(level, step, layout: layout) {
-                guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return }
-                let press = { [config, rightOption] in
-                    HerdrKeys.press(binding, to: pid, rightOption: rightOption)
+            let app = NSWorkspace.shared.frontmostApplication
+            let option = HerdrKeys.optionKeys(forTerminal: app?.bundleIdentifier, iterm: itermOptions)
+            if let pid = app?.processIdentifier,
+               let binding = herdrKeys.binding(level, step, layout: layout, allowOption: option.sendsAlt) {
+                let press = { [config] in
+                    HerdrKeys.press(binding, to: pid, rightOption: option.right)
                     if config.debug { log("\(name): pressed \(binding.label)") }
                 }
                 if afterSyntheticModifiers { whenSyntheticModifiersReleased(press) } else { press() }
@@ -540,9 +542,20 @@ func runCheck() -> Int32 {
     if keysMode {
         let keys = HerdrKeys.load()
         let layout = KeyboardLayout.current()
+        let iterm = HerdrKeys.itermOptionKeys()
+        // The terminal in front; if none is, iTerm2 when it is running.
+        var terminal = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        if !config.hosts.contains(terminal ?? ""),
+           !NSRunningApplication.runningApplications(withBundleIdentifier: "com.googlecode.iterm2").isEmpty {
+            terminal = "com.googlecode.iterm2"
+        }
+        let option = HerdrKeys.optionKeys(forTerminal: terminal, iterm: iterm)
+        if !option.sendsAlt {
+            print("  (iTerm2's Option keys are set to Normal, so shortcuts with ⌥ are skipped)")
+        }
         for level in [Level.tab, .pane, .workspace] {
             let shown = [Step.previous, .next].map { step -> String in
-                keys.binding(level, step, layout: layout)?.label
+                keys.binding(level, step, layout: layout, allowOption: option.sendsAlt)?.label
                     ?? "unbound → API, this machine only (run the setup-shortcuts action)"
             }
             print("  \(level.rawValue.padding(toLength: 10, withPad: " ", startingAt: 0)) \(shown.joined(separator: "  /  "))")
@@ -649,6 +662,10 @@ func runSelfTest() -> Int32 {
     expect(defaults.binding(.pane, .previous, layout: ansi)?.chords.last == KeyChord(keyCode: 48, flags: .maskShift),
            "keys: previous pane is prefix, shift+tab")
     expect(defaults.binding(.workspace, .next, layout: ansi) == nil, "keys: workspaces unbound by default")
+    let withAlt = HerdrKeys.parse("[keys]\nprefix = \"ctrl+a\"\nnext_tab = [\"prefix+n\", \"ctrl+alt+]\"]")
+    expect(withAlt.binding(.tab, .next, layout: ansi)?.label == "ctrl+alt+]"
+           && withAlt.binding(.tab, .next, layout: ansi, allowOption: false)?.label == "ctrl+a, n",
+           "keys: ⌥ shortcuts skipped when the terminal sends no Alt")
     let customKeys = HerdrKeys.parse("""
         prefix = "ctrl+a"   # top-level keys are not [keys]
         [keys]
@@ -695,8 +712,8 @@ func runSelfTest() -> Int32 {
     // setup-shortcuts: edits herdr's config without losing anything.
     let fresh = ShortcutSetup.plan(for: "")
     expect(fresh.added.count == 6 && fresh.text.hasPrefix("[keys]\n")
-           && fresh.text.contains("next_tab = [\"prefix+n\", \"ctrl+alt+shift+f2\"]")
-           && fresh.text.contains("next_workspace = [\"prefix+]\", \"ctrl+alt+f2\"]"),
+           && fresh.text.contains("next_tab = [\"prefix+n\", \"ctrl+shift+f2\"]")
+           && fresh.text.contains("next_workspace = [\"prefix+]\", \"shift+f2\"]"),
            "setup: empty config gets a [keys] table")
     let existing = """
         theme = "dark"
@@ -704,25 +721,28 @@ func runSelfTest() -> Int32 {
         [keys]
         prefix = "ctrl+a"  # my prefix
         next_tab = "prefix+n" # keep comment
-        previous_tab = ["prefix+p", "alt+left"]
+        previous_tab = ["prefix+p", "ctrl+left"]
+        cycle_pane_previous = ["prefix+shift+tab", "ctrl+alt+shift+f3"]
         cycle_pane_next = [
           "prefix+tab",
         ]
 
         [[keys.command]]
-        key = "ctrl+alt+f1"
+        key = "shift+f1"
         command = "echo"
         """
     let edited = ShortcutSetup.plan(for: existing)
     let editedKeys = HerdrKeys.parse(edited.text)
-    expect(edited.text.contains("next_tab = [\"prefix+n\", \"ctrl+alt+shift+f2\"] # keep comment"),
+    expect(edited.text.contains("next_tab = [\"prefix+n\", \"ctrl+shift+f2\"] # keep comment"),
            "setup: extends a binding in place, keeps its comment")
     expect(!edited.added.contains { $0.field == "previous_tab" }, "setup: leaves an action with a direct shortcut alone")
     expect(!edited.added.contains { $0.field == "cycle_pane_next" }, "setup: skips multi-line values")
     expect(editedKeys.previousWorkspace == ["prefix+["], "setup: skips a shortcut already used elsewhere")
-    expect(editedKeys.nextWorkspace == ["prefix+]", "ctrl+alt+f2"] && editedKeys.prefix == "ctrl+a"
+    expect(editedKeys.nextWorkspace == ["prefix+]", "shift+f2"] && editedKeys.prefix == "ctrl+a"
            && edited.text.hasPrefix("theme = \"dark\"\n\n[keys]\n# Added by"),
            "setup: inserts missing fields under the existing [keys]")
+    expect(editedKeys.previousPane == ["prefix+shift+tab", "ctrl+alt+shift+f3", "ctrl+shift+f3"],
+           "setup: a ⌥ shortcut doesn't count as single-press")
     expect(ShortcutSetup.plan(for: edited.text).added.isEmpty, "setup: running twice adds nothing")
     expect(ShortcutSetup.normalize("Option+Control+F1") == "alt+ctrl+f1", "setup: normalizes modifier aliases")
 

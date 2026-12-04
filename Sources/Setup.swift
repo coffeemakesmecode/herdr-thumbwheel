@@ -21,12 +21,15 @@ enum ShortcutSetup {
     }
 
     static let wants: [Want] = [
-        Want(field: "next_tab", direct: "ctrl+alt+shift+f2", prefix: nil),
-        Want(field: "previous_tab", direct: "ctrl+alt+shift+f1", prefix: nil),
-        Want(field: "cycle_pane_next", direct: "ctrl+alt+shift+f4", prefix: nil),
-        Want(field: "cycle_pane_previous", direct: "ctrl+alt+shift+f3", prefix: nil),
-        Want(field: "next_workspace", direct: "ctrl+alt+f2", prefix: "prefix+]"),
-        Want(field: "previous_workspace", direct: "ctrl+alt+f1", prefix: "prefix+["),
+        // No ⌥: iTerm2 with its Option keys on Normal (the default) never
+        // passes ⌥ on to herdr. Modified F1-F4 are the function keys herdr
+        // understands in every terminal encoding.
+        Want(field: "next_tab", direct: "ctrl+shift+f2", prefix: nil),
+        Want(field: "previous_tab", direct: "ctrl+shift+f1", prefix: nil),
+        Want(field: "cycle_pane_next", direct: "ctrl+shift+f4", prefix: nil),
+        Want(field: "cycle_pane_previous", direct: "ctrl+shift+f3", prefix: nil),
+        Want(field: "next_workspace", direct: "shift+f2", prefix: "prefix+]"),
+        Want(field: "previous_workspace", direct: "shift+f1", prefix: "prefix+["),
     ]
 
     /// herdr's defaults for the fields above.
@@ -54,6 +57,10 @@ enum ShortcutSetup {
         let aliases = ["control": "ctrl", "option": "alt", "meta": "alt", "command": "cmd", "super": "cmd"]
         let mods = Set(parts.map { aliases[$0] ?? $0 }).sorted()
         return prefix + (mods + [key]).joined(separator: "+")
+    }
+
+    static func usesOption(_ binding: String) -> Bool {
+        binding.lowercased().split(separator: "+").contains { ["alt", "option", "meta"].contains($0) }
     }
 
     /// A value is on one line unless an array opens without closing.
@@ -131,7 +138,8 @@ enum ShortcutSetup {
                     adding.append(prefix)
                 }
             }
-            if let direct = current.first(where: { !$0.hasPrefix("prefix+") }) {
+            // A ⌥ shortcut doesn't count: many terminals never send it.
+            if let direct = current.first(where: { !$0.hasPrefix("prefix+") && !usesOption($0) }) {
                 plan.notes.append("\(want.field): already has a single-press shortcut (\(direct))")
             } else if used.contains(normalize(want.direct)) {
                 plan.notes.append("\(want.field): \(want.direct) is already used by another shortcut; skipped")
