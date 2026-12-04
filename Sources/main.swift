@@ -5,7 +5,7 @@ import Foundation
 // herdr-thumbwheel: roll a mouse's horizontal (thumb) wheel to switch herdr tabs,
 // and hold a modifier while rolling to switch panes.
 
-let version = "0.2.3"
+let version = "0.2.4"
 
 // Started through `open`, the helper has no terminal; run.sh passes a log path.
 if let logPath = launchSetting(flag: "--log", env: "HERDR_THUMBWHEEL_LOG") {
@@ -255,8 +255,7 @@ final class Daemon {
                 warnedUnbound.insert(name)
                 let field = HerdrKeys.fieldName(level, step)
                 log("\(name): herdr has no usable `\(field)` shortcut, so this step uses the API and stays on this "
-                    + "machine. To follow the sidebar across machines, set it under [keys] in "
-                    + "\(HerdrKeys.configPath().path), e.g. \(field) = \"\(HerdrKeys.suggestion(level, step))\"")
+                    + "machine. Run: herdr plugin action invoke herdr-thumbwheel.setup-shortcuts")
             }
         }
         work.async { [herdr, config] in
@@ -542,7 +541,7 @@ func runCheck() -> Int32 {
         for level in [Level.tab, .pane, .workspace] {
             let shown = [Step.previous, .next].map { step -> String in
                 keys.binding(level, step, layout: layout)?.label
-                    ?? "unbound → API, this machine only (set \(HerdrKeys.fieldName(level, step)))"
+                    ?? "unbound → API, this machine only (run the setup-shortcuts action)"
             }
             print("  \(level.rawValue.padding(toLength: 10, withPad: " ", startingAt: 0)) \(shown.joined(separator: "  /  "))")
         }
@@ -677,6 +676,40 @@ func runSelfTest() -> Int32 {
     expect(Config.parse("navigation = \"keys\"").0.navigation == .keys && Config().navigation == .auto,
            "config: navigation")
 
+    // setup-shortcuts: edits herdr's config without losing anything.
+    let fresh = ShortcutSetup.plan(for: "")
+    expect(fresh.added.count == 6 && fresh.text.hasPrefix("[keys]\n")
+           && fresh.text.contains("next_tab = [\"prefix+n\", \"ctrl+alt+shift+f2\"]")
+           && fresh.text.contains("next_workspace = [\"prefix+]\", \"ctrl+alt+f2\"]"),
+           "setup: empty config gets a [keys] table")
+    let existing = """
+        theme = "dark"
+
+        [keys]
+        prefix = "ctrl+a"  # my prefix
+        next_tab = "prefix+n" # keep comment
+        previous_tab = ["prefix+p", "alt+left"]
+        cycle_pane_next = [
+          "prefix+tab",
+        ]
+
+        [[keys.command]]
+        key = "ctrl+alt+f1"
+        command = "echo"
+        """
+    let edited = ShortcutSetup.plan(for: existing)
+    let editedKeys = HerdrKeys.parse(edited.text)
+    expect(edited.text.contains("next_tab = [\"prefix+n\", \"ctrl+alt+shift+f2\"] # keep comment"),
+           "setup: extends a binding in place, keeps its comment")
+    expect(!edited.added.contains { $0.field == "previous_tab" }, "setup: leaves an action with a direct shortcut alone")
+    expect(!edited.added.contains { $0.field == "cycle_pane_next" }, "setup: skips multi-line values")
+    expect(editedKeys.previousWorkspace == ["prefix+["], "setup: skips a shortcut already used elsewhere")
+    expect(editedKeys.nextWorkspace == ["prefix+]", "ctrl+alt+f2"] && editedKeys.prefix == "ctrl+a"
+           && edited.text.hasPrefix("theme = \"dark\"\n\n[keys]\n# Added by"),
+           "setup: inserts missing fields under the existing [keys]")
+    expect(ShortcutSetup.plan(for: edited.text).added.isEmpty, "setup: running twice adds nothing")
+    expect(ShortcutSetup.normalize("Option+Control+F1") == "alt+ctrl+f1", "setup: normalizes modifier aliases")
+
     print(failures == 0 ? "all tests passed" : "\(failures) test(s) failed")
     return failures == 0 ? 0 : 1
 }
@@ -691,6 +724,8 @@ let usage = """
       herdr-thumbwheel run            run the daemon (the plugin starts this for you)
       herdr-thumbwheel check          show config, permission and herdr status
       herdr-thumbwheel settings       interactive settings screen (herdr opens it as a popup)
+      herdr-thumbwheel setup-shortcuts [--dry-run|--yes]
+                                      add recommended shortcuts to herdr's config
       herdr-thumbwheel probe [secs]   print raw scroll events (default 20s)
       herdr-thumbwheel self-test      run the built-in tests
       herdr-thumbwheel version
@@ -700,6 +735,7 @@ switch arguments.first {
 case "run": exit(runDaemon())
 case "check": exit(runCheck())
 case "settings": exit(runSettings())
+case "setup-shortcuts": exit(runSetupShortcuts(arguments: Array(arguments.dropFirst())))
 case "probe": exit(runProbe(seconds: arguments.dropFirst().first.flatMap(Double.init) ?? 20))
 case "self-test": exit(runSelfTest())
 case "version", "--version", "-V": print(version)

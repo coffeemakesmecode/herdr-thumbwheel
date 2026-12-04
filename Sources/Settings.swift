@@ -126,7 +126,7 @@ private func terminalWidth() -> Int {
 // MARK: - Helper process
 
 /// The running helper's pid, if the pidfile still points at one.
-private func helperPID() -> pid_t? {
+func helperPID() -> pid_t? {
     let url = stateDirectory().appendingPathComponent("daemon.pid")
     guard let text = try? String(contentsOf: url, encoding: .utf8),
           let pid = pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines)), pid > 0

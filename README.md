@@ -133,17 +133,21 @@ So once you have a saved machine, the plugin switches by **pressing herdr's own 
 | ⌥ + roll | `cycle_pane_next` / `cycle_pane_previous`: `prefix+tab` / `prefix+shift+tab` |
 | ⇧ + roll | `next_workspace` / `previous_workspace`: **unbound by default** |
 
-The plugin reads your bindings from herdr's `config.toml`, so custom keys work. To move between workspaces across machines, bind the two workspace actions in `~/.config/herdr/config.toml`:
+The plugin reads your bindings from herdr's `config.toml`, so custom keys work. Two things work better with a few extra shortcuts there:
 
-```toml
-[keys]
-next_workspace = "prefix+]"
-previous_workspace = "prefix+["
+- **⇧ + roll across machines** needs `next_workspace` / `previous_workspace`, which herdr leaves unbound. Until they're bound, ⇧ + roll uses the API and stays on your own machine.
+- **No prefix-bar flicker.** A prefix shortcut is two key presses, and herdr briefly shows its prefix bar between them. When an action also has a single-press shortcut, the plugin uses that instead.
+
+One action adds both:
+
+```sh
+herdr plugin action invoke herdr-thumbwheel.setup-shortcuts
 ```
 
-Until you do, ⇧ + roll uses the API and stays on your own machine. The `check` action lists the shortcut used for each step.
+It opens a popup listing what it will add, and changes nothing until you press `y`. Your existing shortcuts stay; new ones are added next to them. It skips any key that's already in use, backs up the config, has herdr validate the result before saving, and reloads herdr. Running it again adds nothing.
 
-**Prefix bar flickering?** A prefix shortcut is two key presses, so herdr briefly shows its prefix bar between them. If an action has a direct shortcut too, the plugin uses that instead. Modified F1–F4 keys work well for this: you never type them by hand, and herdr understands them in the standard xterm encoding most terminals send:
+<details>
+<summary>What it adds, if you'd rather edit by hand</summary>
 
 ```toml
 [keys]
@@ -155,7 +159,10 @@ next_workspace      = ["prefix+]", "ctrl+alt+f2"]
 previous_workspace  = ["prefix+[", "ctrl+alt+f1"]
 ```
 
-Keep your own prefix shortcuts in each list, as above, so they still work from the keyboard.
+Modified F1–F4 keys suit this well: nobody types them by hand, and herdr understands them in the standard xterm encoding most terminals send. Keep your existing prefix shortcuts in each list so they still work from the keyboard.
+</details>
+
+The `check` action lists the shortcut used for each step.
 
 Two differences in this mode: keystrokes go to the focused window, so the herdr window you're rolling over must be the one in focus (click it once). The **Wrap around** setting has no effect, because herdr's shortcuts always wrap. To force a mode, set `navigation = "api"` or `"keys"`.
 
@@ -167,6 +174,7 @@ Two differences in this mode: keystrokes go to the focused window, so the herdr 
 | `herdr-thumbwheel.restart` | Start or restart the helper |
 | `herdr-thumbwheel.reload` | Re-read `config.toml` |
 | `herdr-thumbwheel.stop` | Stop the helper (herdr has no shutdown hook, so disabling the plugin alone leaves it running until the next restart) |
+| `herdr-thumbwheel.setup-shortcuts` | Add recommended shortcuts to herdr's config, for [SSH machines](#ssh-machines) (asks first) |
 | `herdr-thumbwheel.reapprove` | Stop the helper, reset its permission, start it again (after an update) |
 | `herdr-thumbwheel.check` | Show permission, config and herdr status |
 
@@ -198,6 +206,7 @@ The helper is about 2,000 lines of Swift with no dependencies (see [`Sources/`](
 - [`Herdr.swift`](Sources/Herdr.swift) is a tiny client for herdr's local socket API. Tabs cycle in tab-bar order within the focused workspace. Panes cycle in the same order as herdr's own `cycle_pane_next`.
 - [`main.swift`](Sources/main.swift) contains the event tap and the CLI (`run`, `check`, `probe`, `self-test`).
 - [`Keys.swift`](Sources/Keys.swift) reads herdr's key bindings and presses them, for [SSH machines](#ssh-machines).
+- [`Setup.swift`](Sources/Setup.swift) is the `setup-shortcuts` action: it edits herdr's config safely.
 - [`Settings.swift`](Sources/Settings.swift) is the settings popup: a dependency-free terminal UI that edits `config.toml` in place.
 
 ### Privacy
@@ -221,7 +230,7 @@ With `keystrokes = "off"` (and the thumb wheel on *Horizontal scroll*), it ignor
 
 **One flick skips two tabs.** Raise `threshold` (try 40), or set `one_per_gesture = true`.
 
-**Can't reach workspaces on an SSH machine.** Run the `check` action. `switching via` should say `herdr shortcuts`, and `workspace` should list keys rather than `unbound`. If it says `unbound`, add the `[keys]` lines from [SSH machines](#ssh-machines). If nothing moves at all, click the herdr window first so it has focus.
+**Can't reach workspaces on an SSH machine.** Run the `check` action. `switching via` should say `herdr shortcuts`, and `workspace` should list keys rather than `unbound`. If it says `unbound`, run the `setup-shortcuts` action. If nothing moves at all, click the herdr window first so it has focus.
 
 **Directions feel backwards.** Set `invert = true`. Tools like Scroll Reverser can flip horizontal scrolling system-wide.
 

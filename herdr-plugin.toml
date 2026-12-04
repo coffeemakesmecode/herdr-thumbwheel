@@ -1,6 +1,6 @@
 id = "herdr-thumbwheel"
 name = "Herdr Thumbwheel"
-version = "0.2.3"
+version = "0.2.4"
 min_herdr_version = "0.8.0"
 description = "Roll your mouse's horizontal thumb wheel (Logitech MX and friends) to switch herdr tabs; hold Option for panes, Shift for workspaces"
 platforms = ["macos"]
@@ -24,11 +24,26 @@ width = 72
 height = 28
 command = ["sh", "scripts/settings.sh"]
 
+# Adds recommended shortcuts to herdr's config (asks first, backs up, validates).
+[[panes]]
+id = "setup-shortcuts"
+title = "Thumbwheel: set up herdr shortcuts"
+placement = "popup"
+width = 84
+height = 24
+command = ["sh", "scripts/setup-shortcuts.sh"]
+
 [[actions]]
 id = "settings"
 title = "Thumbwheel: settings"
 contexts = ["workspace"]
 command = ["sh", "scripts/open-settings.sh"]
+
+[[actions]]
+id = "setup-shortcuts"
+title = "Thumbwheel: set up herdr shortcuts"
+contexts = ["workspace"]
+command = ["sh", "scripts/open-pane.sh", "setup-shortcuts"]
 
 [[actions]]
 id = "restart"
