@@ -1,0 +1,98 @@
+# Builds, signs (Developer ID), notarizes and publishes the helper when a
+# version tag is pushed: git tag v0.3.0 && git push origin v0.3.0
+#
+# Secrets (Settings → Secrets and variables → Actions):
+#   DEVID_P12_BASE64      base64 of the exported Developer ID Application .p12
+#   DEVID_P12_PASSWORD    the .p12 export password
+#   NOTARY_KEY_P8_BASE64  base64 of the App Store Connect API key (.p8)
+#   NOTARY_KEY_ID         that key's Key ID
+#   NOTARY_ISSUER_ID      the Issuer ID shown above the keys list
+name: release
+# Run it by hand (Actions → release → Run workflow) for a dry run: it builds,
+# signs and notarizes, then uploads the app as a workflow artifact instead of
+# publishing a release.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Tag matches plugin version
+        if: github.event_name == 'push'
+        run: |
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' herdr-plugin.toml)
+          [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME does not match version $v"; exit 1; }
+
+      - name: Import signing certificate
+        env:
+          DEVID_P12_BASE64: ${{ secrets.DEVID_P12_BASE64 }}
+          DEVID_P12_PASSWORD: ${{ secrets.DEVID_P12_PASSWORD }}
+        run: |
+          KC="$RUNNER_TEMP/signing.keychain-db"
+          KP=$(uuidgen)
+          security create-keychain -p "$KP" "$KC"
+          security set-keychain-settings -lut 21600 "$KC"
+          security unlock-keychain -p "$KP" "$KC"
+          printf '%s' "$DEVID_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KC" -P "$DEVID_P12_PASSWORD" -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KP" "$KC" >/dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          ID=$(security find-identity -v -p codesigning "$KC" | awk '/Developer ID Application/ {print $2; exit}')
+          [ -n "$ID" ] || { echo "no Developer ID Application identity in the .p12"; exit 1; }
+          echo "SIGN_ID=$ID" >> "$GITHUB_ENV"
+          echo "KEYCHAIN=$KC" >> "$GITHUB_ENV"
+
+      - name: Build (universal, signed)
+        run: THUMBWHEEL_UNIVERSAL=1 THUMBWHEEL_SIGN_IDENTITY="$SIGN_ID" sh scripts/build.sh
+
+      - name: Self-test
+        run: ./bin/herdr-thumbwheel self-test
+
+      - name: Notarize and staple
+        env:
+          NOTARY_KEY_P8_BASE64: ${{ secrets.NOTARY_KEY_P8_BASE64 }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: |
+          printf '%s' "$NOTARY_KEY_P8_BASE64" | base64 --decode > "$RUNNER_TEMP/key.p8"
+          ditto -c -k --keepParent bin/HerdrThumbwheel.app "$RUNNER_TEMP/submit.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/submit.zip" --key "$RUNNER_TEMP/key.p8" \
+            --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID" --wait --timeout 30m | tee "$RUNNER_TEMP/notary.txt"
+          rm -f "$RUNNER_TEMP/key.p8"
+          grep -q 'status: Accepted' "$RUNNER_TEMP/notary.txt"
+          xcrun stapler staple bin/HerdrThumbwheel.app
+
+      - name: Verify like an installer would
+        run: |
+          codesign --verify --strict --deep --verbose=2 bin/HerdrThumbwheel.app
+          spctl --assess --type execute --verbose=2 bin/HerdrThumbwheel.app
+          lipo -archs bin/HerdrThumbwheel.app/Contents/MacOS/herdr-thumbwheel
+
+      - name: Upload dry-run artifact
+        if: github.event_name != 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: HerdrThumbwheel-dry-run
+          path: bin/HerdrThumbwheel.app
+
+      - name: Publish release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ditto -c -k --keepParent bin/HerdrThumbwheel.app HerdrThumbwheel.zip
+          shasum -a 256 HerdrThumbwheel.zip > HerdrThumbwheel.zip.sha256
+          gh release create "$GITHUB_REF_NAME" HerdrThumbwheel.zip HerdrThumbwheel.zip.sha256 \
+            --verify-tag --title "herdr-thumbwheel $GITHUB_REF_NAME" \
+            --notes "Signed with Developer ID and notarized by Apple. \`herdr plugin install\` / \`update\` downloads this automatically and checks the signature; it builds from source if anything doesn't match."
+
+      - name: Remove keychain
+        if: always()
+        run: '[ -n "${KEYCHAIN:-}" ] && security delete-keychain "$KEYCHAIN" || true'

@@ -27,7 +27,9 @@ herdr already switches tabs when you scroll **vertically over the tab bar**. Tha
 
 ## Install
 
-Requirements: macOS 13+, herdr 0.8+, and the Swift compiler from Xcode or the Command Line Tools (`xcode-select --install`). The plugin compiles itself from the source in this repo when you install it.
+Requirements: macOS 13+ and herdr 0.8+.
+
+Installing downloads the helper from this repo's [GitHub release](https://github.com/coffeemakesmecode/herdr-thumbwheel/releases) for that version. GitHub Actions builds each release from the tagged source. It is signed with a Developer ID and notarized by Apple, and before using it the plugin checks that it is signed by this project's team (`LZVF73878N`). If there's no release for the version, or any check fails, the plugin compiles from source instead, which needs the Swift compiler (`xcode-select --install`). To always build from source, set `THUMBWHEEL_BUILD_FROM_SOURCE=1` before installing.
 
 Tested with herdr 0.9.5, macOS 27, iTerm2 and an MX Master 3S on Logi Options+ with the thumb wheel on *Tab navigation*. *Horizontal scroll* mode is covered by the self-tests but has not yet been tried on hardware: reports from other setups are very welcome.
 
@@ -52,8 +54,10 @@ macOS asks for permission the first time the helper starts:
 
 The helper waits for the switch and starts working as soon as you flip it; no restart needed. It runs as its own small background app (no Dock icon) so you grant this permission to *it*, not to your whole terminal.
 
-> After `herdr plugin update`, macOS may treat the rebuilt helper as a new app. If the wheel stops working, run this and approve the popup again:
+> The signed helper keeps its permission across updates. A helper compiled from source doesn't: macOS treats every rebuild as a new app. If the wheel stops working after an update, run this and approve the popup again:
 > `herdr plugin action invoke herdr-thumbwheel.reapprove`
+>
+> Moving from a source build (0.2.x) to the signed helper (0.3.0+) needs this once, too.
 >
 > Don't run `tccutil reset` on its own while the helper is running: on versions before 0.2.1, removing the permission from a running helper freezes keyboard and mouse input until it quits. The `reapprove` action stops the helper first. From 0.2.1 the helper also lets go of input by itself within a second of losing the permission.
 
@@ -249,11 +253,15 @@ Then remove its permission: `tccutil reset Accessibility dev.herdr-thumbwheel`. 
 
 ```sh
 git clone https://github.com/coffeemakesmecode/herdr-thumbwheel && cd herdr-thumbwheel
-sh scripts/build.sh
+THUMBWHEEL_BUILD_FROM_SOURCE=1 sh scripts/build.sh   # without it, build.sh fetches the signed release
 ./bin/herdr-thumbwheel self-test
 herdr plugin link "$PWD"
 herdr plugin action invoke herdr-thumbwheel.restart
 ```
+
+To keep the Accessibility permission across your own rebuilds, sign them with your certificate: `THUMBWHEEL_SIGN_IDENTITY="Apple Development: …" sh scripts/build.sh` (this also builds from source).
+
+Releases: bump `version` in `herdr-plugin.toml` and `Sources/main.swift`, then push a matching tag (`git tag v0.3.0 && git push origin v0.3.0`). [`release.yml`](.github/workflows/release.yml) builds, signs, notarizes and publishes it.
 
 ## Related
 
