@@ -29,7 +29,9 @@ final class Gate {
         case focusedWindow
     }
 
-    func check(_ target: Target, now: Double) -> Verdict {
+    /// `needsFocus`: the step will be delivered as keystrokes, which go to the
+    /// focused window, so a scroll only counts over that window.
+    func check(_ target: Target, now: Double, needsFocus: Bool = false) -> Verdict {
         let pid: pid_t?
         switch target {
         case .pointer(let point):
@@ -46,6 +48,10 @@ final class Gate {
 
         if config.requireHerdrClient && !herdrClientRunning(now: now) {
             return Verdict(accept: false, reason: "no herdr client is running")
+        }
+
+        if needsFocus, case .pointer(let point) = target, !Gate.isFocusedWindow(at: point, pid: pid) {
+            return Verdict(accept: false, reason: "the herdr window under the pointer is not focused; click it first")
         }
 
         if !config.titleContains.isEmpty {
@@ -104,6 +110,33 @@ final class Gate {
             return pid
         }
         return nil
+    }
+
+    /// Is the window under `point` the frontmost window of `pid`, with `pid`
+    /// the active app? Keystrokes posted now would land in that window.
+    static func isFocusedWindow(at point: CGPoint, pid: pid_t) -> Bool {
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+              let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+                as? [[String: Any]]
+        else { return false }
+        let ownPID = getpid()
+        var underPointer: Int?
+        var frontOfApp: Int?
+        for window in windows {
+            guard (window[kCGWindowLayer as String] as? Int) == 0,
+                  let owner = window[kCGWindowOwnerPID as String] as? pid_t, owner != ownPID,
+                  let number = window[kCGWindowNumber as String] as? Int
+            else { continue }
+            if let alpha = window[kCGWindowAlpha as String] as? Double, alpha <= 0 { continue }
+            if frontOfApp == nil && owner == pid { frontOfApp = number }
+            if underPointer == nil,
+               let boundsDict = window[kCGWindowBounds as String] as? NSDictionary,
+               let bounds = CGRect(dictionaryRepresentation: boundsDict), bounds.contains(point) {
+                underPointer = number
+            }
+            if frontOfApp != nil && underPointer != nil { break }
+        }
+        return underPointer != nil && underPointer == frontOfApp
     }
 
     /// Title of the window under `point`, via Accessibility. Nil without permission.

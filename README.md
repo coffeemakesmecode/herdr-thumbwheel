@@ -18,6 +18,7 @@ herdr nests **workspaces → tabs → panes**, and the three controls map one-to
 - **Only inside herdr.** The wheel is taken only when the window under the pointer is a terminal and herdr is running. Sideways scrolling in your browser, Figma or spreadsheets is untouched.
 - **Works with stock Logi Options+, whatever your thumb wheel is set to.** With *Horizontal scroll* (the default), the plugin reads the scroll. With the *Tab navigation* preset, Options+ types `Ctrl+Tab` / `Ctrl+Shift+Tab`. The terminal would normally keep those for its own tabs; over herdr, the plugin turns them into herdr tab switches instead. Only keystrokes sent by Logitech's software are taken; a `Ctrl+Tab` you type on a real keyboard is left alone. There's no driver to replace and nothing to remap.
 - **Any terminal.** iTerm2, Ghostty, Terminal.app, WezTerm, kitty, Alacritty, Warp and Rio work out of the box; others can be added in the config.
+- **Follows you onto SSH machines.** With saved SSH machines in herdr's sidebar, the wheel moves through their workspaces, tabs and panes too ([details](#ssh-machines)).
 - **Any horizontal wheel.** Built for the MX Master, but any mouse that sends horizontal scroll works. Trackpad swipes are ignored by default (see [herdr-swipe](https://github.com/husniadil/herdr-swipe) for those).
 
 ## Why
@@ -114,8 +115,33 @@ The settings you're most likely to change:
 | `extra_hosts` | `[]` | Bundle IDs of extra terminal apps. |
 | `keystrokes` | `"logitech"` | Ctrl+Tab handling for the Options+ *Tab navigation* preset: `"logitech"` (only Logitech-sent keystrokes), `"any"` (also typed ones), or `"off"`. |
 | `include_trackpad` | `false` | Also react to two-finger horizontal swipes. |
+| `navigation` | `"auto"` | `"api"`, `"keys"` or `"auto"`. See [SSH machines](#ssh-machines). |
 
 All options are documented in [`config.example.toml`](config.example.toml).
+
+### SSH machines
+
+herdr can show workspaces from other computers in its sidebar (`herdr machine add`). Those workspaces live on another herdr server, and which machine the sidebar is showing is known only to the herdr window in your terminal. herdr's socket API can't see either.
+
+So once you have a saved machine, the plugin switches by **pressing herdr's own shortcuts** for you, which herdr already applies across machines:
+
+| Wheel | Presses (herdr defaults) |
+| --- | --- |
+| roll | `next_tab` / `previous_tab`: `prefix+n` / `prefix+p` |
+| ⌥ + roll | `cycle_pane_next` / `cycle_pane_previous`: `prefix+tab` / `prefix+shift+tab` |
+| ⇧ + roll | `next_workspace` / `previous_workspace`: **unbound by default** |
+
+The plugin reads your bindings from herdr's `config.toml`, so custom keys work. To move between workspaces across machines, bind the two workspace actions in `~/.config/herdr/config.toml`:
+
+```toml
+[keys]
+next_workspace = "prefix+]"
+previous_workspace = "prefix+["
+```
+
+Until you do, ⇧ + roll uses the API and stays on your own machine. The `check` action lists the shortcut used for each step.
+
+Two differences in this mode: keystrokes go to the focused window, so the herdr window you're rolling over must be the one in focus (click it once). The **Wrap around** setting has no effect, because herdr's shortcuts always wrap. To force a mode, set `navigation = "api"` or `"keys"`.
 
 ## Actions
 
@@ -148,12 +174,13 @@ thumb wheel ─▶ Logi Options+ ─┬─ "Horizontal scroll" ─▶ sideways s
                                        workspace.list → workspace.focus
 ```
 
-The helper is about 1,400 lines of Swift with no dependencies (see [`Sources/`](Sources)):
+The helper is about 2,000 lines of Swift with no dependencies (see [`Sources/`](Sources)):
 
 - [`Stepper.swift`](Sources/Stepper.swift) turns a burst of scroll deltas into discrete steps, with a threshold, a cooldown and direction-reversal handling.
 - [`Gate.swift`](Sources/Gate.swift) decides whether a scroll is aimed at herdr. macOS sends scroll events to the window *under the pointer*, not the focused one, so the gate looks there too.
 - [`Herdr.swift`](Sources/Herdr.swift) is a tiny client for herdr's local socket API. Tabs cycle in tab-bar order within the focused workspace. Panes cycle in the same order as herdr's own `cycle_pane_next`.
 - [`main.swift`](Sources/main.swift) contains the event tap and the CLI (`run`, `check`, `probe`, `self-test`).
+- [`Keys.swift`](Sources/Keys.swift) reads herdr's key bindings and presses them, for [SSH machines](#ssh-machines).
 - [`Settings.swift`](Sources/Settings.swift) is the settings popup: a dependency-free terminal UI that edits `config.toml` in place.
 
 ### Privacy
@@ -163,10 +190,11 @@ The helper never touches the network. Its only connection is herdr's local socke
 It needs the macOS permission that lets an app watch input, and it uses it narrowly:
 
 - **Scroll events:** it acts only on sideways scrolling over a terminal running herdr; everything else passes straight through.
+- **Shortcuts it presses:** with [SSH machines](#ssh-machines), it presses herdr's own navigation shortcuts in the focused herdr window, and nothing else.
 - **Keystrokes:** to recognise the `Ctrl+Tab` that Logi Options+ types, it looks at each key as it goes by. It acts only on `Ctrl+Tab` / `Ctrl+Shift+Tab`, and only when Logitech's software sent it (unless you set `keystrokes = "any"`). Every other key passes through untouched and is never stored or logged.
 - **Modifier keys:** it notes which of ⇧ ⌥ ⌃ ⌘ are physically held, to tell panes from workspaces.
 
-With `keystrokes = "off"` (and the thumb wheel on *Horizontal scroll*), it ignores the keyboard completely. All of this is in about 1,400 lines you can read in [`Sources/`](Sources).
+With `keystrokes = "off"` (and the thumb wheel on *Horizontal scroll*), it ignores the keyboard completely. All of this is in about 2,000 lines you can read in [`Sources/`](Sources).
 
 ## Troubleshooting
 
@@ -175,6 +203,8 @@ With `keystrokes = "off"` (and the thumb wheel on *Horizontal scroll*), it ignor
 **Thumb wheel set to *Tab navigation* in Logi Options+?** That works too (see `keystrokes`). With *Horizontal scroll* you get the plugin's own one-flick-one-tab tuning; with *Tab navigation*, Options+ decides how far a roll goes, using the sensitivity slider under that preset.
 
 **One flick skips two tabs.** Raise `threshold` (try 40), or set `one_per_gesture = true`.
+
+**Can't reach workspaces on an SSH machine.** Run the `check` action. `switching via` should say `herdr shortcuts`, and `workspace` should list keys rather than `unbound`. If it says `unbound`, add the `[keys]` lines from [SSH machines](#ssh-machines). If nothing moves at all, click the herdr window first so it has focus.
 
 **Directions feel backwards.** Set `invert = true`. Tools like Scroll Reverser can flip horizontal scrolling system-wide.
 

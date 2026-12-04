@@ -5,7 +5,7 @@ import Foundation
 // herdr-thumbwheel: roll a mouse's horizontal (thumb) wheel to switch herdr tabs,
 // and hold a modifier while rolling to switch panes.
 
-let version = "0.1.0"
+let version = "0.2.0"
 
 // Started through `open`, the helper has no terminal; run.sh passes a log path.
 if let logPath = launchSetting(flag: "--log", env: "HERDR_THUMBWHEEL_LOG") {
@@ -67,6 +67,14 @@ final class Daemon {
     private var lastHorizontalAt = -Double.infinity
     private var gestureAccepted = false
 
+    /// herdr's shortcuts and the keyboard layout, for keystroke navigation.
+    /// Both are read on the main thread and refreshed periodically.
+    private var herdrKeys = HerdrKeys()
+    private var layout = KeyboardLayout.ansi
+    /// Enabled saved SSH machines; nil until herdr has been asked.
+    private var machines: [String]?
+    private var warnedUnbound: Set<String> = []
+
     init(config: Config) {
         self.config = config
         gate = Gate(config: config)
@@ -82,12 +90,46 @@ final class Daemon {
         stepper = Stepper(settings: fresh.stepper)
         herdr.wrap = fresh.wrap
         log("config reloaded from \(Config.directory().appendingPathComponent(Config.fileName).path)")
+        refresh()
+    }
+
+    /// True when steps are delivered as herdr shortcuts instead of API calls.
+    var usingKeys: Bool {
+        switch config.navigation {
+        case .api: return false
+        case .keys: return true
+        case .auto: return !(machines ?? []).isEmpty
+        }
+    }
+
+    /// Re-reads herdr's key bindings and the keyboard layout (main thread),
+    /// and asks herdr which SSH machines are saved (in the background).
+    func refresh() {
+        herdrKeys = HerdrKeys.load()
+        layout = KeyboardLayout.current()
+        warnedUnbound = []
+        DispatchQueue.global(qos: .utility).async {
+            let found = Herdr.enabledMachines()
+            DispatchQueue.main.async {
+                let before = self.usingKeys
+                let changed = found != nil && found != self.machines
+                if found != nil { self.machines = found }
+                if changed || self.usingKeys != before {
+                    log("saved machines: \((self.machines ?? []).isEmpty ? "none" : self.machines!.joined(separator: ", ")); "
+                        + "switching via \(self.usingKeys ? "herdr shortcuts" : "herdr API")")
+                }
+            }
+        }
     }
 
     func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
             log("event tap was disabled by macOS (\(type.rawValue)); re-enabled")
+            return Unmanaged.passUnretained(event)
+        }
+        // Shortcuts the helper itself pressed.
+        if event.getIntegerValueField(.eventSourceUserData) == HerdrKeys.eventMarker {
             return Unmanaged.passUnretained(event)
         }
         if type == .flagsChanged {
@@ -117,7 +159,7 @@ final class Daemon {
         // Decide once per gesture so a single flick is either all ours or all
         // the terminal's, never split between the two.
         if now - lastHorizontalAt > config.stepper.idleReset {
-            let verdict = gate.check(.pointer(event.location), now: now)
+            let verdict = gate.check(.pointer(event.location), now: now, needsFocus: usingKeys)
             gestureAccepted = verdict.accept
             if config.debug { log("gesture \(verdict.accept ? "taken" : "passed"): \(verdict.reason)") }
         }
@@ -193,6 +235,24 @@ final class Daemon {
     }
 
     private func navigate(_ step: Step, level: Level) {
+        let name = "\(step == .next ? "next" : "previous") \(level.rawValue)"
+        if usingKeys {
+            if let binding = herdrKeys.binding(level, step, layout: layout) {
+                work.async { [config] in
+                    HerdrKeys.press(binding)
+                    if config.debug { log("\(name): pressed \(binding.label)") }
+                }
+                return
+            }
+            // Typically next_workspace / previous_workspace, unbound by default.
+            if !warnedUnbound.contains(name) {
+                warnedUnbound.insert(name)
+                let field = HerdrKeys.fieldName(level, step)
+                log("\(name): herdr has no usable `\(field)` shortcut, so this step uses the API and stays on this "
+                    + "machine. To follow the sidebar across machines, set it under [keys] in "
+                    + "\(HerdrKeys.configPath().path), e.g. \(field) = \"\(HerdrKeys.suggestion(level, step))\"")
+            }
+        }
         work.async { [herdr, config] in
             do {
                 let outcome: String
@@ -292,6 +352,9 @@ func runDaemon() -> Int32 {
     let (config, warnings) = Config.load()
     warnings.forEach { log("config: \($0)") }
     Daemon.shared = Daemon(config: config)
+    Daemon.shared.refresh()
+    // Picks up machines added or removed, and edits to herdr's key bindings.
+    Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { _ in Daemon.shared.refresh() }
 
     signal(SIGHUP, SIG_IGN)
     let hup = DispatchSource.makeSignalSource(signal: SIGHUP, queue: .main)
@@ -346,7 +409,7 @@ func installTap() {
     writeStatus("active")
     log("herdr-thumbwheel \(version) active (pid \(getpid())); "
         + "panes: \(config.paneModifier.rawValue), workspaces: \(config.workspaceModifier.rawValue), "
-        + "threshold: \(config.stepper.threshold)")
+        + "threshold: \(config.stepper.threshold), navigation: \(config.navigation.rawValue)")
 }
 
 /// One word describing the helper's state, for `check` to report.
@@ -405,6 +468,22 @@ func runCheck() -> Int32 {
     print("space modifier:   \(config.workspaceModifier.rawValue)")
     print("threshold:        \(config.stepper.threshold) pt, cooldown \(Int(config.stepper.cooldown * 1000)) ms")
     print("herdr client:     \(Gate.findHerdrClient() ? "running" : "not found")")
+    let machines = Herdr.enabledMachines()
+    let machineText = machines.map { $0.isEmpty ? "none" : $0.joined(separator: ", ") } ?? "unknown (herdr not found)"
+    print("ssh machines:     \(machineText)")
+    let keysMode = config.navigation == .keys || (config.navigation == .auto && !(machines ?? []).isEmpty)
+    print("switching via:    \(keysMode ? "herdr shortcuts" : "herdr API") (navigation = \(config.navigation.rawValue))")
+    if keysMode {
+        let keys = HerdrKeys.load()
+        let layout = KeyboardLayout.current()
+        for level in [Level.tab, .pane, .workspace] {
+            let shown = [Step.previous, .next].map { step -> String in
+                keys.binding(level, step, layout: layout)?.label
+                    ?? "unbound → API, this machine only (set \(HerdrKeys.fieldName(level, step)))"
+            }
+            print("  \(level.rawValue.padding(toLength: 10, withPad: " ", startingAt: 0)) \(shown.joined(separator: "  /  "))")
+        }
+    }
     let herdr = Herdr(wrap: config.wrap)
     print("herdr socket:     \(herdr.socketPath)")
     var healthy = true
@@ -495,6 +574,42 @@ func runSelfTest() -> Int32 {
            "config write: result parses back")
     try? FileManager.default.removeItem(at: tmp)
     unsetenv("HERDR_PLUGIN_CONFIG_DIR")
+
+    // herdr shortcuts, resolved on a US layout.
+    let ansi = KeyboardLayout.ansi
+    let defaults = HerdrKeys()
+    expect(defaults.binding(.tab, .next, layout: ansi)
+           == KeyBinding(chords: [KeyChord(keyCode: 11, flags: .maskControl), KeyChord(keyCode: 45, flags: [])],
+                         label: "ctrl+b, n"),
+           "keys: default next tab is ctrl+b, n")
+    expect(defaults.binding(.pane, .previous, layout: ansi)?.chords.last == KeyChord(keyCode: 48, flags: .maskShift),
+           "keys: previous pane is prefix, shift+tab")
+    expect(defaults.binding(.workspace, .next, layout: ansi) == nil, "keys: workspaces unbound by default")
+    let customKeys = HerdrKeys.parse("""
+        prefix = "ctrl+a"   # top-level keys are not [keys]
+        [keys]
+        prefix = "ctrl+a"
+        next_tab = ["alt+right", "prefix+n"]
+        next_workspace = "prefix+]"
+        previous_workspace = "f13"
+        [[keys.command]]
+        key = "prefix+t"
+        """)
+    expect(customKeys.binding(.tab, .next, layout: ansi)?.chords == [KeyChord(keyCode: 124, flags: .maskAlternate)],
+           "keys: first entry of a list, direct shortcut")
+    expect(customKeys.binding(.workspace, .next, layout: ansi)?.chords
+           == [KeyChord(keyCode: 0, flags: .maskControl), KeyChord(keyCode: 30, flags: [])],
+           "keys: custom prefix and next_workspace")
+    expect(customKeys.binding(.workspace, .previous, layout: ansi)?.chords == [KeyChord(keyCode: 105, flags: [])],
+           "keys: function key")
+    expect(HerdrKeys.chord("prefix+N", layout: ansi) == nil && HerdrKeys.chord("N", layout: ansi)
+           == KeyChord(keyCode: 45, flags: .maskShift), "keys: uppercase adds shift")
+    expect(HerdrKeys.chord("ctrl+percent", layout: ansi) == KeyChord(keyCode: 23, flags: [.maskControl, .maskShift]),
+           "keys: named punctuation needing shift")
+    expect(HerdrKeys.chord("ctrl++", layout: ansi) == KeyChord(keyCode: 24, flags: [.maskControl, .maskShift]),
+           "keys: literal plus")
+    expect(Config.parse("navigation = \"keys\"").0.navigation == .keys && Config().navigation == .auto,
+           "config: navigation")
 
     print(failures == 0 ? "all tests passed" : "\(failures) test(s) failed")
     return failures == 0 ? 0 : 1

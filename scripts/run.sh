@@ -24,5 +24,6 @@ fi
 # to run twice).
 open -g -n "$APP" --args run \
     --state-dir "$STATE_DIR" --config-dir "$CONFIG_DIR" \
-    --socket "$SOCKET" --log "$LOGFILE"
+    --socket "$SOCKET" --log "$LOGFILE" \
+    --herdr-bin "${HERDR_BIN_PATH:-$(command -v herdr || true)}"
 echo "herdr-thumbwheel: started; log: $LOGFILE"

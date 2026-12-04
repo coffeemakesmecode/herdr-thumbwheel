@@ -146,3 +146,42 @@ final class Herdr {
         return "pane \(focusedID) -> \(ids[target])"
     }
 }
+
+// MARK: - Saved SSH machines
+
+extension Herdr {
+    /// The herdr executable: run.sh forwards herdr's own path; otherwise the
+    /// usual install locations.
+    static func executable() -> String? {
+        if let path = launchSetting(flag: "--herdr-bin", env: "HERDR_BIN_PATH"),
+           FileManager.default.isExecutableFile(atPath: path) {
+            return path
+        }
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        return ["\(home)/.local/bin/herdr", "/opt/homebrew/bin/herdr", "/usr/local/bin/herdr"]
+            .first { FileManager.default.isExecutableFile(atPath: $0) }
+    }
+
+    /// Labels of enabled saved SSH machines (`herdr machine list --json`),
+    /// or nil when herdr could not be asked.
+    static func enabledMachines() -> [String]? {
+        guard let bin = executable() else { return nil }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: bin)
+        process.arguments = ["machine", "list", "--json"]
+        let out = Pipe()
+        process.standardOutput = out
+        process.standardError = FileHandle.nullDevice
+        process.standardInput = FileHandle.nullDevice
+        do { try process.run() } catch { return nil }
+        let watchdog = DispatchWorkItem { if process.isRunning { process.terminate() } }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 5, execute: watchdog)
+        let data = out.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        watchdog.cancel()
+        guard process.terminationStatus == 0,
+              let rows = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]]
+        else { return nil }
+        return rows.filter { $0["enabled"] as? Bool == true }.map { $0["label"] as? String ?? "?" }
+    }
+}

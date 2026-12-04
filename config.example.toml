@@ -43,6 +43,17 @@
 #   "off":      never
 # keystrokes = "logitech"
 
+# How a step reaches herdr:
+#   "auto": herdr's socket API; once you have saved SSH machines (herdr machine
+#           add), herdr's own shortcuts instead, so the wheel follows the
+#           sidebar onto other machines.
+#   "api":  always the socket API. Works on any herdr window, this machine only.
+#   "keys": always press herdr's shortcuts (prefix+n, prefix+tab, ...) in the
+#           focused herdr window. Read from herdr's config.toml, so custom
+#           bindings are followed. Workspaces need next_workspace and
+#           previous_workspace bound there; herdr leaves them unbound.
+# navigation = "auto"
+
 # Also react to two-finger horizontal swipes on a trackpad or Magic Mouse.
 # include_trackpad = false
 

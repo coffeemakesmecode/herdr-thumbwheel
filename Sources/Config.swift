@@ -40,6 +40,17 @@ enum KeystrokeMode: String {
     case off
 }
 
+/// How a step reaches herdr.
+enum Navigation: String {
+    /// The socket API, or herdr's own shortcuts when saved SSH machines exist.
+    case auto
+    /// herdr's socket API. Precise, works on any herdr window, local server only.
+    case api
+    /// Press herdr's own shortcuts in the focused herdr window. Follows the
+    /// sidebar across saved SSH machines.
+    case keys
+}
+
 struct Config {
     /// Bundle identifiers of terminals that may host herdr.
     var hosts: Set<String> = [
@@ -62,6 +73,7 @@ struct Config {
     /// Held while rolling: move between workspaces.
     var workspaceModifier: Modifier = .shift
     var keystrokes: KeystrokeMode = .logitech
+    var navigation: Navigation = .auto
     /// Also react to two-finger horizontal swipes on a trackpad / Magic Mouse.
     var includeTrackpad = false
     /// Require at least one attached herdr client before taking any scroll.
@@ -180,6 +192,12 @@ struct Config {
                 } else {
                     warnings.append("keystrokes: expected logitech, any or off")
                 }
+            case "navigation":
+                if let m = Navigation(rawValue: unquote(value).lowercased()) {
+                    config.navigation = m
+                } else {
+                    warnings.append("navigation: expected auto, api or keys")
+                }
             case "include_trackpad":
                 if let b = bool() { config.includeTrackpad = b }
             case "require_herdr_client":
@@ -199,7 +217,7 @@ struct Config {
         return (config, warnings)
     }
 
-    private static func stripComment(_ line: String) -> String {
+    static func stripComment(_ line: String) -> String {
         var inQuotes = false
         for (i, ch) in line.enumerated() {
             if ch == "\"" { inQuotes.toggle() }
@@ -208,7 +226,7 @@ struct Config {
         return line
     }
 
-    private static func unquote(_ s: String) -> String {
+    static func unquote(_ s: String) -> String {
         var t = s.trimmingCharacters(in: .whitespaces)
         if t.count >= 2, (t.hasPrefix("\"") && t.hasSuffix("\"")) || (t.hasPrefix("'") && t.hasSuffix("'")) {
             t = String(t.dropFirst().dropLast())
@@ -216,7 +234,7 @@ struct Config {
         return t
     }
 
-    private static func stringList(_ s: String) -> [String] {
+    static func stringList(_ s: String) -> [String] {
         var t = s.trimmingCharacters(in: .whitespaces)
         if t.hasPrefix("[") && t.hasSuffix("]") { t = String(t.dropFirst().dropLast()) }
         return t.split(separator: ",")
