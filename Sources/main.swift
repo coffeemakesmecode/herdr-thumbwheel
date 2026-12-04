@@ -5,7 +5,7 @@ import Foundation
 // herdr-thumbwheel: roll a mouse's horizontal (thumb) wheel to switch herdr tabs,
 // and hold a modifier while rolling to switch panes.
 
-let version = "0.2.6"
+let version = "0.2.7"
 
 // Started through `open`, the helper has no terminal; run.sh passes a log path.
 if let logPath = launchSetting(flag: "--log", env: "HERDR_THUMBWHEEL_LOG") {
@@ -712,8 +712,8 @@ func runSelfTest() -> Int32 {
     // setup-shortcuts: edits herdr's config without losing anything.
     let fresh = ShortcutSetup.plan(for: "")
     expect(fresh.added.count == 6 && fresh.text.hasPrefix("[keys]\n")
-           && fresh.text.contains("next_tab = [\"prefix+n\", \"ctrl+shift+f2\"]")
-           && fresh.text.contains("next_workspace = [\"prefix+]\", \"shift+f2\"]"),
+           && fresh.text.contains("next_tab = [\"prefix+n\", \"ctrl+f2\"]")
+           && fresh.text.contains("next_workspace = [\"prefix+]\", \"ctrl+f6\"]"),
            "setup: empty config gets a [keys] table")
     let existing = """
         theme = "dark"
@@ -728,22 +728,25 @@ func runSelfTest() -> Int32 {
         ]
 
         [[keys.command]]
-        key = "shift+f1"
+        key = "ctrl+f5"
         command = "echo"
         """
     let edited = ShortcutSetup.plan(for: existing)
     let editedKeys = HerdrKeys.parse(edited.text)
-    expect(edited.text.contains("next_tab = [\"prefix+n\", \"ctrl+shift+f2\"] # keep comment"),
+    expect(edited.text.contains("next_tab = [\"prefix+n\", \"ctrl+f2\"] # keep comment"),
            "setup: extends a binding in place, keeps its comment")
     expect(!edited.added.contains { $0.field == "previous_tab" }, "setup: leaves an action with a direct shortcut alone")
     expect(!edited.added.contains { $0.field == "cycle_pane_next" }, "setup: skips multi-line values")
     expect(editedKeys.previousWorkspace == ["prefix+["], "setup: skips a shortcut already used elsewhere")
-    expect(editedKeys.nextWorkspace == ["prefix+]", "shift+f2"] && editedKeys.prefix == "ctrl+a"
+    expect(editedKeys.nextWorkspace == ["prefix+]", "ctrl+f6"] && editedKeys.prefix == "ctrl+a"
            && edited.text.hasPrefix("theme = \"dark\"\n\n[keys]\n# Added by"),
            "setup: inserts missing fields under the existing [keys]")
-    expect(editedKeys.previousPane == ["prefix+shift+tab", "ctrl+alt+shift+f3", "ctrl+shift+f3"],
-           "setup: a ⌥ shortcut doesn't count as single-press")
+    expect(editedKeys.previousPane == ["prefix+shift+tab", "ctrl+f3"] && edited.removed.count == 1,
+           "setup: replaces shortcuts an earlier version added")
     expect(ShortcutSetup.plan(for: edited.text).added.isEmpty, "setup: running twice adds nothing")
+    let userAlt = ShortcutSetup.plan(for: "[keys]\nnext_tab = [\"prefix+n\", \"ctrl+alt+]\"]\n")
+    expect(HerdrKeys.parse(userAlt.text).nextTab == ["prefix+n", "ctrl+alt+]", "ctrl+f2"],
+           "setup: keeps the user's own ⌥ shortcut, adds one that works")
     expect(ShortcutSetup.normalize("Option+Control+F1") == "alt+ctrl+f1", "setup: normalizes modifier aliases")
 
     print(failures == 0 ? "all tests passed" : "\(failures) test(s) failed")

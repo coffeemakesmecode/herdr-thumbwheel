@@ -104,7 +104,7 @@ struct HerdrKeys {
             .first { allowOption || !$0.chords.contains { $0.flags.contains(.maskAlternate) } }
     }
 
-    private func binding(text: String, layout: KeyboardLayout) -> KeyBinding? {
+    func binding(text: String, layout: KeyboardLayout) -> KeyBinding? {
         if text.hasPrefix("prefix+") {
             guard let p = HerdrKeys.chord(prefix, layout: layout),
                   let k = HerdrKeys.chord(String(text.dropFirst("prefix+".count)), layout: layout)

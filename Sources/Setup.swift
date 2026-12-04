@@ -21,16 +21,27 @@ enum ShortcutSetup {
     }
 
     static let wants: [Want] = [
-        // No ⌥: iTerm2 with its Option keys on Normal (the default) never
-        // passes ⌥ on to herdr. Modified F1-F4 are the function keys herdr
-        // understands in every terminal encoding.
-        Want(field: "next_tab", direct: "ctrl+shift+f2", prefix: nil),
-        Want(field: "previous_tab", direct: "ctrl+shift+f1", prefix: nil),
-        Want(field: "cycle_pane_next", direct: "ctrl+shift+f4", prefix: nil),
-        Want(field: "cycle_pane_previous", direct: "ctrl+shift+f3", prefix: nil),
-        Want(field: "next_workspace", direct: "shift+f2", prefix: "prefix+]"),
-        Want(field: "previous_workspace", direct: "shift+f1", prefix: "prefix+["),
+        // Ctrl + F-key, tested end to end in iTerm2: the helper pressed each
+        // candidate and herdr's focus was checked. ⌥ never arrived (Option
+        // keys on Normal, iTerm2's default) and neither did ⇧ + F-key.
+        // herdr reads ctrl+F1-F4 in every terminal encoding; ctrl+F5/F6 need
+        // the kitty keyboard protocol, which iTerm2, Ghostty, kitty and
+        // Alacritty speak, so they go to the less frequent workspace steps.
+        Want(field: "next_tab", direct: "ctrl+f2", prefix: nil),
+        Want(field: "previous_tab", direct: "ctrl+f1", prefix: nil),
+        Want(field: "cycle_pane_next", direct: "ctrl+f4", prefix: nil),
+        Want(field: "cycle_pane_previous", direct: "ctrl+f3", prefix: nil),
+        Want(field: "next_workspace", direct: "ctrl+f6", prefix: "prefix+]"),
+        Want(field: "previous_workspace", direct: "ctrl+f5", prefix: "prefix+["),
     ]
+
+    /// Shortcuts that earlier versions of this action added and that turned
+    /// out not to reach herdr from iTerm2. Running the action again removes them.
+    static let retired: Set<String> = Set([
+        "ctrl+alt+shift+f1", "ctrl+alt+shift+f2", "ctrl+alt+shift+f3", "ctrl+alt+shift+f4",
+        "ctrl+alt+f1", "ctrl+alt+f2",
+        "ctrl+shift+f1", "ctrl+shift+f2", "ctrl+shift+f3", "ctrl+shift+f4", "shift+f1", "shift+f2",
+    ].map(normalize))
 
     /// herdr's defaults for the fields above.
     static let defaults: [String: [String]] = [
@@ -41,9 +52,10 @@ enum ShortcutSetup {
 
     struct Plan {
         var added: [(field: String, keys: [String])] = []
+        var removed: [(field: String, keys: [String])] = []
         var notes: [String] = []
         var text = ""
-        var changed: Bool { !added.isEmpty }
+        var changed: Bool { !added.isEmpty || !removed.isEmpty }
     }
 
     /// Canonical form of a binding, for spotting duplicates: lower case,
@@ -129,7 +141,10 @@ enum ShortcutSetup {
                 plan.notes.append("\(want.field): written in a form this tool doesn't edit; add \(want.direct) by hand")
                 continue
             }
-            let current = fieldLines[want.field]?.values ?? defaults[want.field] ?? []
+            let existing = fieldLines[want.field]?.values ?? defaults[want.field] ?? []
+            let dropping = existing.filter { retired.contains(normalize($0)) }
+            let current = existing.filter { !retired.contains(normalize($0)) }
+            dropping.forEach { used.remove(normalize($0)) }
             var adding: [String] = []
             if let prefix = want.prefix, !current.contains(where: { $0.hasPrefix("prefix+") }) {
                 if used.contains(normalize(prefix)) {
@@ -146,9 +161,10 @@ enum ShortcutSetup {
             } else {
                 adding.append(want.direct)
             }
-            guard !adding.isEmpty else { continue }
+            guard !adding.isEmpty || !dropping.isEmpty else { continue }
             adding.forEach { used.insert(normalize($0)) }
-            plan.added.append((want.field, adding))
+            if !adding.isEmpty { plan.added.append((want.field, adding)) }
+            if !dropping.isEmpty { plan.removed.append((want.field, dropping)) }
 
             let line = "\(want.field) = \(literal(current + adding))"
             if let existing = fieldLines[want.field] {
@@ -234,9 +250,13 @@ func runSetupShortcuts(arguments: [String]) -> Int32 {
     for (field, keys) in plan.added {
         print("  + \(field.padding(toLength: 20, withPad: " ", startingAt: 0)) \(keys.joined(separator: ", "))")
     }
+    for (field, keys) in plan.removed {
+        print("  − \(field.padding(toLength: 20, withPad: " ", startingAt: 0)) \(keys.joined(separator: ", ")) "
+              + "(added by an earlier version; doesn't reach herdr)")
+    }
     for note in plan.notes { print("  · \(note)") }
     guard plan.changed else {
-        print("\nNothing to add.")
+        print("\nNothing to change.")
         return finish(0)
     }
     if dryRun { return 0 }

@@ -151,15 +151,15 @@ It opens a popup listing what it will add, and changes nothing until you press `
 
 ```toml
 [keys]
-next_tab            = ["prefix+n", "ctrl+shift+f2"]
-previous_tab        = ["prefix+p", "ctrl+shift+f1"]
-cycle_pane_next     = ["prefix+tab", "ctrl+shift+f4"]
-cycle_pane_previous = ["prefix+shift+tab", "ctrl+shift+f3"]
-next_workspace      = ["prefix+]", "shift+f2"]
-previous_workspace  = ["prefix+[", "shift+f1"]
+next_tab            = ["prefix+n", "ctrl+f2"]
+previous_tab        = ["prefix+p", "ctrl+f1"]
+cycle_pane_next     = ["prefix+tab", "ctrl+f4"]
+cycle_pane_previous = ["prefix+shift+tab", "ctrl+f3"]
+next_workspace      = ["prefix+]", "ctrl+f6"]
+previous_workspace  = ["prefix+[", "ctrl+f5"]
 ```
 
-Modified F1–F4 keys suit this well: nobody types them by hand, and herdr understands them in the standard xterm encoding most terminals send. They avoid ⌥ on purpose: iTerm2 with its Option keys on *Normal* (the default) never passes ⌥ on to herdr, so the plugin skips any shortcut with ⌥ there. Keep your existing prefix shortcuts in each list so they still work from the keyboard.
+Ctrl + F-keys suit this well: nobody types them in a terminal, and each one was tested end to end in iTerm2 (the helper pressed it and herdr switched). Shortcuts with ⌥, or with ⇧ on an F-key, did not reach herdr there; with iTerm2's Option keys on *Normal* (the default) the plugin skips ⌥ shortcuts. herdr reads ctrl+F1–F4 in every terminal; ctrl+F5/F6 rely on the kitty keyboard protocol (iTerm2, Ghostty, kitty, Alacritty).
 </details>
 
 The `check` action lists the shortcut used for each step.
