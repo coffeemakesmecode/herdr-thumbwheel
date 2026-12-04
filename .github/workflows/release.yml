@@ -21,6 +21,9 @@ permissions:
 jobs:
   release:
     runs-on: macos-latest
+    # Notarization is usually minutes, but Apple can take hours (notably for
+    # a team's first submissions).
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v5
 
@@ -67,7 +70,7 @@ jobs:
           # Team API keys need the Issuer ID; individual API keys must not pass one.
           set -- --key "$RUNNER_TEMP/key.p8" --key-id "$NOTARY_KEY_ID"
           [ -n "$NOTARY_ISSUER_ID" ] && set -- "$@" --issuer "$NOTARY_ISSUER_ID"
-          xcrun notarytool submit "$RUNNER_TEMP/submit.zip" "$@" --wait --timeout 30m | tee "$RUNNER_TEMP/notary.txt"
+          xcrun notarytool submit "$RUNNER_TEMP/submit.zip" "$@" --wait --timeout 3h | tee "$RUNNER_TEMP/notary.txt"
           rm -f "$RUNNER_TEMP/key.p8"
           grep -q 'status: Accepted' "$RUNNER_TEMP/notary.txt"
           xcrun stapler staple bin/HerdrThumbwheel.app
