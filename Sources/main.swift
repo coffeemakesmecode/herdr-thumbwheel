@@ -5,7 +5,7 @@ import Foundation
 // herdr-thumbwheel: roll a mouse's horizontal (thumb) wheel to switch herdr tabs,
 // and hold a modifier while rolling to switch panes.
 
-let version = "0.2.4"
+let version = "0.2.5"
 
 // Started through `open`, the helper has no terminal; run.sh passes a log path.
 if let logPath = launchSetting(flag: "--log", env: "HERDR_THUMBWHEEL_LOG") {
@@ -72,6 +72,7 @@ final class Daemon {
     /// Both are read on the main thread and refreshed periodically.
     private var herdrKeys = HerdrKeys()
     private var layout = KeyboardLayout.ansi
+    private var rightOption = false
     /// Enabled saved SSH machines; nil until herdr has been asked.
     private var machines: [String]?
     private var warnedUnbound: Set<String> = []
@@ -108,6 +109,7 @@ final class Daemon {
     func refresh() {
         herdrKeys = HerdrKeys.load()
         layout = KeyboardLayout.current()
+        rightOption = HerdrKeys.prefersRightOption()
         warnedUnbound = []
         DispatchQueue.global(qos: .utility).async {
             let found = Herdr.enabledMachines()
@@ -243,8 +245,8 @@ final class Daemon {
         if usingKeys {
             if let binding = herdrKeys.binding(level, step, layout: layout) {
                 guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return }
-                let press = { [config] in
-                    HerdrKeys.press(binding, to: pid)
+                let press = { [config, rightOption] in
+                    HerdrKeys.press(binding, to: pid, rightOption: rightOption)
                     if config.debug { log("\(name): pressed \(binding.label)") }
                 }
                 if afterSyntheticModifiers { whenSyntheticModifiersReleased(press) } else { press() }
@@ -675,6 +677,20 @@ func runSelfTest() -> Int32 {
            "keys: literal plus")
     expect(Config.parse("navigation = \"keys\"").0.navigation == .keys && Config().navigation == .auto,
            "config: navigation")
+
+    // Posted shortcuts keep the fn / numeric-pad markers of F-keys and arrows.
+    let src = CGEventSource(stateID: .privateState)
+    let f2 = CGEvent(keyboardEventSource: src, virtualKey: 120, keyDown: true)!
+    let f2Flags = HerdrKeys.eventFlags(created: f2.flags, chord: [.maskControl, .maskAlternate, .maskShift])
+    expect(f2Flags.contains(.maskSecondaryFn) && f2Flags.contains([.maskControl, .maskAlternate, .maskShift]),
+           "keys: F-keys keep the fn flag")
+    let n = CGEvent(keyboardEventSource: src, virtualKey: 45, keyDown: true)!
+    expect(HerdrKeys.eventFlags(created: n.flags.union(.maskShift), chord: []).intersection([.maskShift, .maskSecondaryFn]).isEmpty,
+           "keys: letters get exactly the shortcut's modifiers")
+    expect(f2Flags.rawValue & 0x20 != 0 && f2Flags.rawValue & 0x01 != 0 && f2Flags.rawValue & 0x02 != 0,
+           "keys: modifiers say which side, like a real key press")
+    expect(HerdrKeys.eventFlags(created: n.flags, chord: .maskAlternate, rightOption: true).rawValue & 0x60 == 0x40,
+           "keys: right option when that is the one iTerm2 treats as Meta")
 
     // setup-shortcuts: edits herdr's config without losing anything.
     let fresh = ShortcutSetup.plan(for: "")

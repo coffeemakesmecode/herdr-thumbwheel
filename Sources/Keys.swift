@@ -181,6 +181,44 @@ struct HerdrKeys {
         11: 103, 12: 111, 13: 105, 14: 107, 15: 113, 16: 106, 17: 64, 18: 79, 19: 80, 20: 90,
     ]
 
+    /// Flags for a posted key that look like a real key press.
+    ///
+    /// The shortcut's modifiers replace whatever the event was created with,
+    /// but the key's own marker bits stay: macOS tags function keys with the
+    /// fn flag and arrows with the numeric-pad flag. A real modifier press
+    /// also says which side it came from (left or right ⌥, and so on).
+    /// iTerm2 needs that: it applies the left or right Option key setting
+    /// and, without a side, drops ⌥ altogether, so ctrl+alt+] arrived as
+    /// plain ctrl+].
+    static func eventFlags(created: CGEventFlags, chord: CGEventFlags, rightOption: Bool = false) -> CGEventFlags {
+        let modifiers: CGEventFlags = [.maskShift, .maskAlternate, .maskControl, .maskCommand, .maskAlphaShift]
+        var flags = CGEventFlags(rawValue: created.subtracting(modifiers).rawValue & ~deviceSideBits).union(chord)
+        if chord.contains(.maskControl) { flags.insert(CGEventFlags(rawValue: 0x01)) }   // left control
+        if chord.contains(.maskShift) { flags.insert(CGEventFlags(rawValue: 0x02)) }     // left shift
+        if chord.contains(.maskCommand) { flags.insert(CGEventFlags(rawValue: 0x08)) }   // left command
+        if chord.contains(.maskAlternate) { flags.insert(CGEventFlags(rawValue: rightOption ? 0x40 : 0x20)) }
+        return flags
+    }
+
+    /// NX_DEVICE*KEYMASK: which physical modifier key (left/right) is down.
+    private static let deviceSideBits: UInt64 = 0x01 | 0x02 | 0x04 | 0x08 | 0x10 | 0x20 | 0x40 | 0x2000
+
+    /// Which ⌥ to press. iTerm2 sets left and right Option separately; if
+    /// only the right one sends Meta/Esc+ in the default profile, use it.
+    static func prefersRightOption() -> Bool {
+        let url = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Preferences/com.googlecode.iterm2.plist")
+        guard let data = try? Data(contentsOf: url),
+              let prefs = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+              let profiles = prefs["New Bookmarks"] as? [[String: Any]]
+        else { return false }
+        let guid = prefs["Default Bookmark Guid"] as? String
+        guard let profile = profiles.first(where: { $0["Guid"] as? String == guid }) ?? profiles.first else { return false }
+        let left = profile["Option Key Sends"] as? Int ?? 0
+        let right = profile["Right Option Key Sends"] as? Int ?? 0
+        return left == 0 && right != 0
+    }
+
     /// Marks events the helper posts, so its own event tap lets them through.
     static let eventMarker: Int64 = 0x7468_756D_6277 // "thumbw"
 
@@ -190,13 +228,13 @@ struct HerdrKeys {
     /// Logi Options+ holds for Ctrl+Shift+Tab or the ⇧ you hold to choose
     /// workspaces, which turned prefix+p into "P". Sending to the app directly,
     /// with explicit flags, keeps the shortcut exactly as written.
-    static func press(_ binding: KeyBinding, to pid: pid_t) {
+    static func press(_ binding: KeyBinding, to pid: pid_t, rightOption: Bool = false) {
         let source = CGEventSource(stateID: .privateState)
         for chord in binding.chords {
             for down in [true, false] {
                 guard let event = CGEvent(keyboardEventSource: source, virtualKey: chord.keyCode, keyDown: down)
                 else { continue }
-                event.flags = chord.flags
+                event.flags = eventFlags(created: event.flags, chord: chord.flags, rightOption: rightOption)
                 event.setIntegerValueField(.eventSourceUserData, value: eventMarker)
                 event.postToPid(pid)
             }
