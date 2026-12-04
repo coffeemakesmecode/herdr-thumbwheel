@@ -6,7 +6,8 @@
 #   DEVID_P12_PASSWORD    the .p12 export password
 #   NOTARY_KEY_P8_BASE64  base64 of the App Store Connect API key (.p8)
 #   NOTARY_KEY_ID         that key's Key ID
-#   NOTARY_ISSUER_ID      the Issuer ID shown above the keys list
+#   NOTARY_ISSUER_ID      the Issuer ID shown above the Team Keys list
+#                         (leave unset for an Individual API key)
 name: release
 # Run it by hand (Actions → release → Run workflow) for a dry run: it builds,
 # signs and notarizes, then uploads the app as a workflow artifact instead of
@@ -63,8 +64,10 @@ jobs:
         run: |
           printf '%s' "$NOTARY_KEY_P8_BASE64" | base64 --decode > "$RUNNER_TEMP/key.p8"
           ditto -c -k --keepParent bin/HerdrThumbwheel.app "$RUNNER_TEMP/submit.zip"
-          xcrun notarytool submit "$RUNNER_TEMP/submit.zip" --key "$RUNNER_TEMP/key.p8" \
-            --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID" --wait --timeout 30m | tee "$RUNNER_TEMP/notary.txt"
+          # Team API keys need the Issuer ID; individual API keys must not pass one.
+          set -- --key "$RUNNER_TEMP/key.p8" --key-id "$NOTARY_KEY_ID"
+          [ -n "$NOTARY_ISSUER_ID" ] && set -- "$@" --issuer "$NOTARY_ISSUER_ID"
+          xcrun notarytool submit "$RUNNER_TEMP/submit.zip" "$@" --wait --timeout 30m | tee "$RUNNER_TEMP/notary.txt"
           rm -f "$RUNNER_TEMP/key.p8"
           grep -q 'status: Accepted' "$RUNNER_TEMP/notary.txt"
           xcrun stapler staple bin/HerdrThumbwheel.app
