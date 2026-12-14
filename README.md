@@ -236,6 +236,8 @@ With `keystrokes = "off"` (and the thumb wheel on *Horizontal scroll*), it ignor
 
 **Can't reach workspaces on an SSH machine.** Run the `check` action. `switching via` should say `herdr shortcuts`, and `workspace` should list keys rather than `unbound`. If it says `unbound`, run the `setup-shortcuts` action. If nothing moves at all, click the herdr window first so it has focus.
 
+**⇧ + roll sometimes does nothing (Options+ *Tab navigation*).** The first keystroke Options+ types after you press ⇧ has your ⇧ mixed in, so a right roll looks exactly like a left one. The plugin then goes by the roll's next keystroke, and if there isn't one, it doesn't move rather than guess. So a ⇧ roll needs a little more travel than a plain one. Raising the *Tab navigation* sensitivity in Options+ helps (more keystrokes per roll). To avoid it entirely, set iTerm2's thumb wheel to *Horizontal scroll* in Options+, or pick ⌃ for workspaces.
+
 **Directions feel backwards.** Set `invert = true`. Tools like Scroll Reverser can flip horizontal scrolling system-wide.
 
 **See exactly what your mouse sends:** with `debug = true`, every horizontal scroll event is written to the log (`h=` is the horizontal travel in points), together with the decision taken for each gesture.

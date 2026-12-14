@@ -5,7 +5,7 @@ import Foundation
 // herdr-thumbwheel: roll a mouse's horizontal (thumb) wheel to switch herdr tabs,
 // and hold a modifier while rolling to switch panes.
 
-let version = "0.3.0"
+let version = "0.3.1"
 
 // Started through `open`, the helper has no terminal; run.sh passes a log path.
 if let logPath = launchSetting(flag: "--log", env: "HERDR_THUMBWHEEL_LOG") {
@@ -189,6 +189,15 @@ final class Daemon {
     private var swallowNextTabKeyUp = false
     private var lastKeyStepAt = -Double.infinity
 
+    /// A keystroke whose direction can't be trusted (see handleKey), waiting
+    /// for the next keystroke of the same roll to say which way it went.
+    private var pendingAmbiguous: (level: Level, at: Double, token: Int)?
+    private var pendingToken = 0
+    private var hintedAmbiguous = false
+    /// How long to wait for that next keystroke. Options+ types a roll's
+    /// keystrokes about 100 ms apart.
+    private static let ambiguityWindow = 0.25
+
     private func handleKey(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         let pass = Unmanaged.passUnretained(event)
         guard config.keystrokes != .off,
@@ -218,14 +227,53 @@ final class Daemon {
         // only the physical keyboard says whether the user is holding them.
         let target = level(eventFlags: flags, chord: [.maskControl, .maskShift])
         if config.debug {
-            log("ctrl+tab [event: \(describe(flags)); keyboard: \(describe(physicalFlags))] from \"\(source)\" "
+            log("ctrl+tab [event: \(describe(flags)) raw 0x\(String(flags.rawValue, radix: 16)); keyboard: \(describe(physicalFlags))] from \"\(source)\" "
                 + "\(verdict.accept ? "taken → \(target.rawValue)" : "passed"): \(verdict.reason)")
         }
         guard verdict.accept else { return pass }
 
+        swallowNextTabKeyUp = true
+
+        // Options+ adds the modifiers you hold to the first keystroke it types
+        // after you press one. With ⇧ held, a right roll (Ctrl+Tab) then
+        // arrives as Ctrl+Shift+Tab: exactly a left roll. The tell is the
+        // physical key's side bit, which Options+'s own ⇧ never carries. Such
+        // a keystroke says nothing about direction, so wait for the roll's
+        // next keystroke (which is clean) and go by that; if none comes,
+        // don't move rather than guess.
+        let shiftSideBits: UInt64 = 0x02 | 0x04 // NX_DEVICELSHIFTKEYMASK | NX_DEVICERSHIFTKEYMASK
+        let ambiguous = flags.contains(.maskShift) && physicalFlags.contains(.maskShift)
+            && flags.rawValue & shiftSideBits != 0
+        if let pending = pendingAmbiguous {
+            pendingAmbiguous = nil
+            if !ambiguous && now - pending.at < Daemon.ambiguityWindow {
+                lastKeyStepAt = now
+                let step: Step = flags.contains(.maskShift) ? .previous : .next
+                if config.debug { log("ctrl+tab: direction taken from the roll's next keystroke") }
+                navigate(step, level: pending.level, afterSyntheticModifiers: true)
+                return nil
+            }
+        }
+        if ambiguous {
+            if now - lastKeyStepAt < config.stepper.cooldown { return nil }
+            pendingToken += 1
+            let token = pendingToken
+            pendingAmbiguous = (target, now, token)
+            DispatchQueue.main.asyncAfter(deadline: .now() + Daemon.ambiguityWindow) { [weak self] in
+                guard let self, let pending = self.pendingAmbiguous, pending.token == token else { return }
+                self.pendingAmbiguous = nil
+                if !self.hintedAmbiguous || self.config.debug {
+                    self.hintedAmbiguous = true
+                    log("a roll made just after pressing ⇧ was ignored: Logi Options+ 'Tab navigation' types the same "
+                        + "keystroke for both directions then. Hold ⇧ a moment before rolling, roll a little further, "
+                        + "set iTerm2's thumb wheel to 'Horizontal scroll' in Options+, or pick ⌃ for workspaces.")
+                }
+            }
+            return nil
+        }
+
         // Options+ often types 2-3 keystrokes per roll in a burst ~100 ms apart.
         // Swallow the rest of a burst so one roll moves one step.
-        swallowNextTabKeyUp = true
         if now - lastKeyStepAt < config.stepper.cooldown {
             if config.debug { log("ctrl+tab swallowed: within cooldown") }
             return nil
@@ -304,7 +352,13 @@ final class Daemon {
 
     fileprivate func trackModifiers(_ event: CGEvent) {
         // Events from real hardware carry no posting process.
-        guard event.getIntegerValueField(.eventSourceUnixProcessID) == 0 else { return }
+        let source = pid_t(truncatingIfNeeded: event.getIntegerValueField(.eventSourceUnixProcessID))
+        if config.debug {
+            log(String(format: "modifiers [%@] keycode %lld raw 0x%llx from \"%@\"",
+                       describe(event.flags), event.getIntegerValueField(.keyboardEventKeycode),
+                       event.flags.rawValue, source == 0 ? "keyboard" : Gate.processName(source)))
+        }
+        guard source == 0 else { return }
         physicalFlags = event.flags.intersection(Daemon.modifierMask)
     }
 
